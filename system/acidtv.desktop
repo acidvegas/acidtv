@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=ACID TV
+Comment=Fullscreen ACID TV
+Exec=@HOME@/acidtv/system/acidtv-kiosk.sh
+Icon=video-display
+Terminal=false
+X-GNOME-Autostart-enabled=true

@@ -1,0 +1,22 @@
+{
+	"search_url"  : "https://www.google.com/search?q={q}",
+	"local_games" : [
+		{"id": "supertux",         "name": "SuperTux",          "argv": ["supertux2"],                                              "art": "/usr/share/icons/hicolor/256x256/apps/supertux2.png"}
+	],
+	"watch" : [
+		{"id": "watch-radio",     "name": "ACID RADIO",  "url": "https://radio.acid.vegas/",      "color": "#0daa1e"}
+	],
+	"social" : [
+		{"id": "social-hardchats", "name": "HARDCHATS",    "url": "https://hardchats.com/",                  "color": "#e8e8e8", "count_url": "https://hardchats.com/api/users/count"}
+	],
+	"acid_games" : [
+		{"id": "acid-arcade",     "name": "ACID//ARCADE", "url": "https://arcade.acid.vegas/",     "art": "https://arcade.acid.vegas/static/apple-touch-icon.png"},
+		{"id": "acid-chess",      "name": "Chess",        "url": "https://chess.acid.vegas/",      "art": "https://arcade.acid.vegas/static/games/chess.png"},
+		{"id": "acid-draw",       "name": "Draw",         "url": "https://draw.acid.vegas/",       "art": "https://arcade.acid.vegas/static/games/draw.png"},
+		{"id": "acid-casino",     "name": "Casino",       "url": "https://casino.acid.vegas/",     "art": "https://arcade.acid.vegas/static/games/casino.png"},
+		{"id": "acid-scrabble",   "name": "Scrabble",     "url": "https://scrabble.acid.vegas/",   "art": "https://arcade.acid.vegas/static/games/scrabble.png"},
+		{"id": "acid-wordle",     "name": "Wordle",       "url": "https://wordle.acid.vegas/",     "art": "https://arcade.acid.vegas/static/games/wordle.png"},
+		{"id": "acid-maze",       "name": "Maze",         "url": "https://maze.acid.vegas/",       "art": "https://arcade.acid.vegas/static/games/maze.png"},
+		{"id": "acid-wallstreet", "name": "Wall Street",  "url": "https://wallstreet.acid.vegas/", "art": "https://arcade.acid.vegas/static/games/wallstreet.png"}
+	]
+}

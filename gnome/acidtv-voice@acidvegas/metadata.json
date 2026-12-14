@@ -1,0 +1,7 @@
+{
+	"uuid"          : "acidtv-voice@acidvegas",
+	"name"          : "ACID TV Voice",
+	"description"   : "Floating mic button: click, talk, click anywhere to stop, and the words are typed into the focused box",
+	"shell-version" : ["46", "47", "48", "49", "50"],
+	"url"           : "https://github.com/acidvegas/acidtv"
+}

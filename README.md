@@ -1,0 +1,138 @@
+<h1 align="center">ACID TV</h1>
+
+<p align="center">A DIY smart TV home screen for a Linux PC hooked up to your TV.</p>
+
+<p align="center">
+	<a href="https://acidvegas.github.io/acidtv/">Website</a> &nbsp;•&nbsp; <a href="https://acidvegas.github.io/acidtv/demo/">Live demo</a> &nbsp;•&nbsp; <a href="https://acidvegas.github.io/acidtv/docs.html">Docs</a> &nbsp;•&nbsp; <a href="#install">Install</a> &nbsp;•&nbsp; <a href="#configuration">Configuration</a>
+</p>
+
+<p align="center">
+	<img src="docs/assets/media/home.webp" alt="ACID TV home screen">
+</p>
+
+ACID TV turns a regular Linux desktop into a couch-friendly TV box. As soon as GNOME logs in, a fullscreen kiosk Firefox opens a home screen with big tiles for streaming sites, PC and console games, your own video files, web search and chat. Everything works with an air mouse remote, a game controller or a regular mouse, and the screen drifts into an animated screensaver when nobody is using it.
+
+## Features
+
+**Home screen**
+
+- Big tiles for streaming, games, chat, search and the desktop, with a clock, the weather and device indicators on top *(network, CPU temperature, mic, remote and controller)*
+- Rain, snow and storms fall across the home screen to match the current weather *(from [Open-Meteo](https://open-meteo.com/), no API key)*
+- Animated screensaver with a pile of canvas modes, glitch effects and ANSI art fonts
+- UI sounds and a soft animated background
+
+**Watch**
+
+- 18 streaming services with their logos, turned on and off in Settings *(Netflix, YouTube, Prime Video, Disney+, HBO Max, Hulu, Apple TV+, Paramount+, Peacock, Crunchyroll, Tubi, Pluto TV, The Roku Channel, Plex, Twitch, Sling TV, Fubo, Spotify)*, plus any site you add to `config.json`
+- [MovieDB](https://movies.supernets.org) tile with remote mode turned on, so movies and streaming links can be picked with the arrow keys
+- Local screen that browses your movie, show and unsorted folders with posters, and plays them fullscreen in mpv *(shows queue the rest of the season)*
+
+**Games**
+
+- Installed Steam games show up on their own, with their library art *(regular or Flatpak Steam)*
+- Custom tiles for any other installed game or program *(any command, any icon)*
+- Console tab for NES, SNES, N64, Game Boy Color, GBA, PlayStation and PSP ROMs, launched fullscreen in RetroArch with box art and search
+- Web games tab filled from `config.json`
+
+**Remote, phone and controller**
+
+- Arrow keys or d-pad move a highlight between tiles, OK opens it, BACK goes back
+- BACK is browser Back inside the kiosk, closes the running game or emulator when one is in front, and stays a normal right click anywhere else
+- Most air mice work with no setup, any other remote can be mapped in Settings
+- Phone remote: pair a phone with a QR code and a code from the TV, and it becomes a d-pad, volume control and keyboard
+- Game controller support *(d-pad and sticks move, A opens, B goes back)*
+- On-screen keyboard for typing with only a remote, and an optional voice typing button with [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
+
+**Set up on the TV**
+
+- A first run setup walks through the remote, your ZIP code for the weather and your streaming services
+- Settings for weather and clock *(°F or °C, 12 or 24 hour)*, streaming services and MovieDB, games *(shows what Steam and RetroArch it found, ROM folders)*, local video folders *(picked with the remote)*, the remote, the phone remote, volume, sound output, updates, restart and shut down
+- Clear messages on screen when something isn't installed or `config.json` has a mistake
+
+## Requirements
+
+- A PC with Ubuntu 24.04+ or Debian 13+ and GNOME *(46 to 50)*, plugged into the TV over HDMI
+- An air mouse, keyboard remote, game controller or a phone
+
+The installer adds the rest *(Python, mpv, Flatpak, RetroArch and its cores, Firefox when missing)*. Steam is optional. Voice typing needs whisper.cpp built in `~/whisper.cpp` with the `ggml-base.en` model.
+
+## Install
+
+Clone into your home folder as the user that will be logged in on the TV, then run the installer:
+
+```bash
+git clone https://github.com/acidvegas/acidtv ~/acidtv
+~/acidtv/install.sh
+```
+
+It installs the packages, asks whether to install RetroArch with its cores, sets up the server, the kiosk and the BACK button helper, and asks whether to make the PC act like a TV *(log in by itself, no lock screen, no sleep, no blanking, no notification popups)*. Add `--yes` to answer yes to everything.
+
+Log out and back in, or restart. ACID TV opens fullscreen and walks you through a quick setup on the TV.
+
+To update, use **Settings, System, Update ACID TV**, or `git pull` and run `./install.sh` again. Your `.env`, `config.json` and `settings.json` are never overwritten.
+
+## Configuration
+
+Almost everything is set on the TV in Settings and saved to `settings.json`. A few things live in files, all ignored by git.
+
+### .env
+
+| Setting          | Description                                                                                  |
+|------------------|----------------------------------------------------------------------------------------------|
+| `PORT`           | Port the home screen is served on, localhost only *(default `8080`)*                         |
+| `PHONE_PORT`     | Port for the phone remote, only open while it is turned on in Settings *(default `PORT` + 1)* |
+| `PHONE_LISTEN`   | Address the phone remote listens on, empty for every network *(a VPN address keeps it off your Wi-Fi)* |
+| `PHONE_URL`      | Link and QR code the TV shows for the phone remote *(empty uses the home network address)*   |
+| `MOVIEDB_URL`    | MovieDB tile *(default `https://movies.supernets.org/?remote=1`)*                            |
+
+### config.json
+
+Optional extra tiles. Start from `config.example.json`.
+
+| Key           | Description                                                                                                      |
+|---------------|------------------------------------------------------------------------------------------------------------------|
+| `search_url`  | Search engine for the Search screen, `{q}` is replaced with the query                                            |
+| `local_games` | Extra game tiles: `id`, `name`, `argv` *(the command to run)* and `art` *(path to an icon or image)*             |
+| `watch`       | Extra streaming tiles: `id`, `name`, `url` and `color`. Put a logo in `logos/<id>.svg` or `.png` *(ignored by git)* |
+| `social`      | Chat tiles, same fields as `watch`, plus an optional `count_url` that returns `{"count": N}` people online       |
+| `acid_games`  | Web game tiles: `id`, `name`, `url` and `art` *(image URL)*                                                      |
+
+### Local videos
+
+Pick the Movies, Shows and Unsorted folders in **Settings, Local videos**. Folders and files are shown with nicer names, and a `poster.jpg` inside a folder or a `<video name>-poster.jpg` next to a file is used as its poster. mpv saves the position when a video is closed, so it picks up where you left off.
+
+## Remote and phone
+
+Out of the box ACID TV expects a typical air mouse: the d-pad sends arrow keys, OK is a left click and BACK is a right click. For anything else open **Settings, Remote**, pick your remote and press each button it asks for.
+
+What BACK does depends on what is in front:
+
+- **The kiosk** *(home screen, MovieDB, streaming sites)*: browser Back, or the previous screen on the home screen
+- **A game or emulator ACID TV started, or a Steam game**: closes it *(RetroArch saves on the way out)*
+- **mpv**: closes the video and saves the position
+- **Anything else**: a normal right click
+
+To use a phone, turn on **Settings, Phone remote**, scan the QR code and type the pairing code from the TV. If the PC has a firewall, allow the phone port *(`sudo ufw allow 8081/tcp`)*.
+
+## Layout
+
+| Path          | What it is                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------ |
+| `acidtv.py`   | The server: tiles, settings, Steam, ROMs, local videos, weather, launching, phone remote   |
+| `install.sh`  | Installer                                                                                  |
+| `web/`        | The home screen and the phone remote page: HTML, CSS, JavaScript, fonts and logos          |
+| `system/`     | systemd services, autostart entry, kiosk script, BACK helper, Firefox and mpv settings     |
+| `gnome/`      | The ACID TV GNOME extension *(what's in front, phone remote keys)* and voice typing        |
+| `docs/`       | The project website and the demo's sample data, published to GitHub Pages                 |
+
+## Credits
+
+- Fonts from [Google Fonts](https://fonts.google.com/), under the SIL Open Font License *(license texts in [web/fonts/OFL.txt](web/fonts/OFL.txt))*
+- ANSI art fonts in `web/data/ansi.json` are TheDraw fonts from the [tdfiglet](https://github.com/tat3r/tdfiglet) collection
+- Weather and location lookups by [Open-Meteo](https://open-meteo.com/)
+- QR codes drawn with [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) by Kazuhiko Arase *(MIT, `web/vendor/qrcode.js`)*
+- Streaming service logos are trademarks of their owners, used only to link to their sites
+
+---
+
+###### Mirrors: [SuperNETs](https://git.supernets.org/acidvegas/) • [GitHub](https://github.com/acidvegas/) • [GitLab](https://gitlab.com/acidvegas/) • [Codeberg](https://codeberg.org/acidvegas/)

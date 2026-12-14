@@ -1,0 +1,255 @@
+<!-- acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv) -->
+<!-- index.html - project site -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>ACID TV - Hack your TV</title>
+	<meta name="description" content="Open source smart TV home screen for a Linux PC. Streaming, Steam, retro consoles, your own movies and 24 screensavers, driven by an air mouse remote.">
+	<meta name="theme-color" content="#05060b">
+	<meta property="og:type" content="website">
+	<meta property="og:title" content="ACID TV - Hack your TV">
+	<meta property="og:description" content="Turn any Linux PC into a smart TV you actually own. Try the live demo in your browser.">
+	<meta property="og:image" content="https://acidvegas.github.io/acidtv/assets/media/og.jpg">
+	<meta name="twitter:card" content="summary_large_image">
+	<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/lenis@1.3.4/dist/lenis.css">
+	<link rel="stylesheet" href="assets/site.css">
+	<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js" defer></script>
+	<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js" defer></script>
+	<script src="https://cdn.jsdelivr.net/npm/lenis@1.3.4/dist/lenis.min.js" defer></script>
+	<script src="assets/site.js" defer></script>
+</head>
+<body>
+	<svg width="0" height="0" style="position:absolute">
+		<defs><linearGradient id="skull-grad" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#00e0ff"/><stop offset=".5" stop-color="#8b5cff"/><stop offset="1" stop-color="#ff4d8d"/></linearGradient></defs>
+		<symbol id="i-skull" viewBox="0 0 24 24"><path d="M12 2.5c-4.7 0-8 3.2-8 7.6 0 2.5 1.1 4.3 2.8 5.4V19a1.5 1.5 0 0 0 1.5 1.5h7.4a1.5 1.5 0 0 0 1.5-1.5v-3.5c1.7-1.1 2.8-2.9 2.8-5.4 0-4.4-3.3-7.6-8-7.6z"/><circle cx="8.9" cy="10.8" r="1.8"/><circle cx="15.1" cy="10.8" r="1.8"/><path d="M12 13.6l-1.1 2.1h2.2z"/><path d="M10 20.5v-2.3M12 20.5v-2.3M14 20.5v-2.3"/></symbol>
+		<symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .5a11.5 11.5 0 0 0-3.6 22.4c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.9 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A11.5 11.5 0 0 0 12 .5z"/></symbol>
+		<symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M7 4.5v15l12.5-7.5z"/></symbol>
+		<symbol id="i-steam" viewBox="0 0 24 24"><path d="M6 11h4M8 9v4"/><circle cx="15" cy="12" r=".6"/><circle cx="17.5" cy="9.8" r=".6"/><path d="M17.32 5H6.68a4 4 0 0 0-3.98 3.59l-.9 8.1A2.5 2.5 0 0 0 4.29 19.5c.86 0 1.66-.44 2.12-1.17L8 16h8l1.59 2.33c.46.73 1.26 1.17 2.12 1.17a2.5 2.5 0 0 0 2.49-2.81l-.9-8.1A4 4 0 0 0 17.32 5z"/></symbol>
+		<symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v4M8.5 21.5h7"/></symbol>
+		<symbol id="i-pad" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="6"/><path d="M7 10v4M5 12h4"/><circle cx="16" cy="11" r=".8"/><circle cx="18" cy="13" r=".8"/></symbol>
+		<symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></symbol>
+		<symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 4v16M17 4v16M3 9h4M17 9h4M3 15h4M17 15h4"/></symbol>
+	</svg>
+
+	<div class="aurora"><span></span><span></span><span></span></div>
+	<div class="grid-bg"></div>
+	<div class="grain"></div>
+
+	<header class="nav">
+		<div class="wrap bar">
+			<a class="brand" href="./"><svg class="skull"><use href="#i-skull"/></svg>ACID TV</a>
+			<nav class="links">
+				<a href="#features">Features</a>
+				<a href="#savers">Screensavers</a>
+				<a href="#remote">Remote</a>
+				<a href="#install">Install</a>
+				<a href="docs.html">Docs</a>
+				<a href="https://github.com/acidvegas/acidtv" aria-label="GitHub"><svg width="20" height="20"><use href="#i-github"/></svg></a>
+			</nav>
+			<a class="btn primary" href="demo/"><svg><use href="#i-play"/></svg>Live demo</a>
+		</div>
+	</header>
+
+	<main>
+		<section class="hero wrap">
+			<div class="hero-copy">
+				<span class="kicker reveal"><i></i>Open source · Linux · No subscriptions</span>
+				<h1 class="reveal"><span class="glitch grad-text" data-text="ACID TV">ACID TV</span></h1>
+				<p class="lead reveal">Turn any Linux PC into a <b>smart TV you actually own</b>. Streaming sites, your whole Steam library, seven retro consoles, your own movies and 24 screensavers on one fullscreen home screen, all driven by a cheap air mouse.</p>
+				<div class="cta reveal">
+					<a class="btn primary" href="demo/"><svg><use href="#i-play"/></svg>Try the live demo</a>
+					<a class="btn" href="#install">Install in a minute</a>
+					<a class="btn" href="https://github.com/acidvegas/acidtv"><svg><use href="#i-github"/></svg>GitHub</a>
+				</div>
+			</div>
+			<div class="tv-stage">
+				<div class="tv" id="hero-tv">
+					<div class="screen"><iframe src="demo/?embed&amp;tour" title="ACID TV running a remote tour" loading="eager" tabindex="-1"></iframe></div>
+					<i class="led"></i>
+				</div>
+				<div class="tv-stand"></div>
+				<div class="tv-floor"></div>
+			</div>
+			<div class="stats">
+				<div class="stat reveal"><b data-count="24">24</b><span>screensaver modes</span></div>
+				<div class="stat reveal"><b data-count="7">7</b><span>retro consoles</span></div>
+				<div class="stat reveal"><b data-count="0">0</b><span>Python dependencies</span></div>
+				<div class="stat reveal"><b data-count="6">6</b><span>buttons to drive it all</span></div>
+			</div>
+		</section>
+
+		<div class="marquee" aria-hidden="true">
+			<div class="row">
+				<div class="chip"><img src="demo/logos/watch-netflix.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-youtube.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-spotify.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-hulu.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-prime.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-tubi.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-pluto.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-paramount.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-disney.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-hbomax.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-appletv.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-peacock.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-crunchyroll.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-plex.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-twitch.svg" alt=""></div><div class="chip"><img src="demo/logos/moviedb.svg" alt="">MovieDB</div>
+				<div class="chip"><img src="demo/logos/watch-netflix.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-youtube.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-spotify.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-hulu.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-prime.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-tubi.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-pluto.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-paramount.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-disney.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-hbomax.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-appletv.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-peacock.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-crunchyroll.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-plex.svg" alt=""></div><div class="chip"><img src="demo/logos/watch-twitch.svg" alt=""></div><div class="chip"><img src="demo/logos/moviedb.svg" alt="">MovieDB</div>
+			</div>
+			<div class="row rev">
+				<div class="chip"><img src="demo/logos/console-nes.svg" alt=""></div><div class="chip"><img src="demo/logos/console-snes.svg" alt=""></div><div class="chip"><img src="demo/logos/console-n64.svg" alt=""></div><div class="chip"><img src="demo/logos/console-gbc.svg" alt=""></div><div class="chip"><img src="demo/logos/console-gba.svg" alt=""></div><div class="chip"><img src="demo/logos/console-psx.svg" alt=""></div><div class="chip"><img src="demo/logos/console-psp.svg" alt=""></div><div class="chip">Steam</div><div class="chip">RetroArch</div><div class="chip">mpv</div>
+				<div class="chip"><img src="demo/logos/console-nes.svg" alt=""></div><div class="chip"><img src="demo/logos/console-snes.svg" alt=""></div><div class="chip"><img src="demo/logos/console-n64.svg" alt=""></div><div class="chip"><img src="demo/logos/console-gbc.svg" alt=""></div><div class="chip"><img src="demo/logos/console-gba.svg" alt=""></div><div class="chip"><img src="demo/logos/console-psx.svg" alt=""></div><div class="chip"><img src="demo/logos/console-psp.svg" alt=""></div><div class="chip">Steam</div><div class="chip">RetroArch</div><div class="chip">mpv</div>
+			</div>
+		</div>
+
+		<section class="section wrap" id="features">
+			<div class="section-head reveal">
+				<div class="eyebrow">Features</div>
+				<h2>Everything on your TV, <span class="grad-text">one remote away</span></h2>
+				<p>A home screen built for the couch. Big tiles, a clock, live weather and everything you watch and play behind them.</p>
+			</div>
+			<div class="bento">
+				<article class="card wide span-6 reveal">
+					<div class="media"><video src="assets/media/tour.mp4" poster="assets/media/tour.jpg" muted loop playsinline preload="none"></video></div>
+					<div>
+						<h3>Made for the couch, not the desk</h3>
+						<p>Opens fullscreen the moment the PC logs in. Every screen is sized for a TV across the room and moves with a d-pad: arrows highlight, OK opens, BACK goes back.</p>
+						<div class="tags"><span>Air mouse</span><span>Game controller</span><span>Keyboard</span><span>Mouse</span></div>
+					</div>
+				</article>
+				<article class="card span-3 reveal">
+					<div class="media"><img src="assets/media/games.webp" alt="PC games screen" loading="lazy"></div>
+					<h3>Your Steam library, automatically</h3>
+					<p>Installed Steam games show up with their library art. Add any other game or program as a tile with a command and an icon.</p>
+				</article>
+				<article class="card span-3 reveal">
+					<div class="media"><img src="assets/media/consoles.webp" alt="Consoles screen" loading="lazy"></div>
+					<h3>Seven consoles, one menu</h3>
+					<p>NES, SNES, N64, Game Boy Color, GBA, PlayStation and PSP. Drop ROMs in a folder and play them fullscreen in RetroArch, with box art and search.</p>
+				</article>
+				<article class="card span-2 reveal">
+					<div class="media"><img src="assets/media/watch.webp" alt="Streaming screen" loading="lazy"></div>
+					<h3>Every streaming site</h3>
+					<p>Netflix, YouTube, Spotify or anything with a URL, in a locked-down kiosk browser.</p>
+				</article>
+				<article class="card span-2 reveal">
+					<div class="media"><img src="assets/media/local.webp" alt="Local videos screen" loading="lazy"></div>
+					<h3>Your own movies</h3>
+					<p>Browse folders with posters and play in mpv. Shows queue the rest of the season, and it remembers where you stopped.</p>
+				</article>
+				<article class="card span-2 reveal">
+					<div class="media"><video src="assets/media/snow.mp4" poster="assets/media/snow.jpg" muted loop playsinline preload="none"></video></div>
+					<h3>Weather on screen</h3>
+					<p>Rain, snow and lightning fall across the home screen to match the forecast outside.</p>
+				</article>
+				<article class="card span-4 reveal">
+					<div class="media"><img src="assets/media/settings-streaming.webp" alt="Streaming services in Settings" loading="lazy"></div>
+					<h3>Set up on the TV, no files to edit</h3>
+					<p>A first-run setup walks through your remote, your ZIP code for the weather and your streaming services. Everything stays changeable from the gear in the corner: 18 services with their logos, °F or °C, the clock, which tiles show, volume, sound output, updates and power.</p>
+				</article>
+				<article class="card span-2 reveal">
+					<div class="media" style="aspect-ratio:auto;height:260px;display:grid;place-items:center;background:#05060b"><img src="assets/media/phone.webp" alt="Phone remote" loading="lazy" style="width:auto;height:100%;object-fit:contain"></div>
+					<h3>Your phone is a remote</h3>
+					<p>Scan the QR code on the TV, type the pairing code once, and your phone becomes a d-pad, volume control and keyboard.</p>
+				</article>
+				<article class="card span-2 reveal">
+					<svg class="icon"><use href="#i-film"/></svg>
+					<h3>MovieDB remote mode</h3>
+					<p>Browse every movie and show on <a href="https://movies.supernets.org" style="color:var(--cyan)">MovieDB</a> with the arrow keys, then pick a streaming link, no pointer needed.</p>
+				</article>
+				<article class="card span-2 reveal">
+					<svg class="icon"><use href="#i-mic"/></svg>
+					<h3>Voice typing</h3>
+					<p>A floating mic button types what you say into any search box, transcribed on the PC itself with whisper.cpp.</p>
+				</article>
+				<article class="card span-2 reveal">
+					<svg class="icon"><use href="#i-lock"/></svg>
+					<h3>Yours, offline, private</h3>
+					<p>One Python file with no dependencies, serving only on localhost. No accounts, no ads, no telemetry.</p>
+				</article>
+			</div>
+		</section>
+
+		<section class="savers" id="savers">
+			<div class="saver-pin" id="saver-pin">
+				<div class="section-head wrap">
+					<div class="eyebrow">Screensavers</div>
+					<h2>24 screensavers that <span class="grad-text">never get old</span></h2>
+					<p>Leave it alone for five minutes and the TV turns into a demoscene show. A new mode every ten seconds, with glitches, ANSI art and the time always on screen.</p>
+				</div>
+				<div class="track" id="saver-track"></div>
+			</div>
+			<div class="modes wrap reveal" id="saver-modes"></div>
+			<div class="wrap" style="text-align:center;margin-top:36px"><a class="btn" href="demo/?saver"><svg><use href="#i-play"/></svg>Watch them live</a></div>
+		</section>
+
+		<section class="section wrap" id="remote">
+			<div class="section-head reveal">
+				<div class="eyebrow">Remote</div>
+				<h2>Six buttons. <span class="grad-text">Zero pointing.</span></h2>
+				<p>Any air mouse, keyboard remote or controller works. Pick it on the setup screen, press each button once, done.</p>
+			</div>
+			<div class="remote">
+				<div class="remote-art reveal">
+					<svg viewBox="0 0 160 420" aria-hidden="true">
+						<defs><linearGradient id="body" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#262b42"/><stop offset="1" stop-color="#0e1120"/></linearGradient></defs>
+						<rect x="10" y="10" width="140" height="400" rx="58" fill="url(#body)" stroke="rgba(255,255,255,.14)"/>
+						<circle cx="80" cy="44" r="5" fill="#2dff8a" opacity=".8"/>
+						<path class="btn-shape" data-key="up" d="M50 86 A50 50 0 0 1 110 86 L94 104 A26 26 0 0 0 66 104 Z"/>
+						<path class="btn-shape" data-key="right" d="M114 90 A50 50 0 0 1 114 150 L96 134 A26 26 0 0 0 96 106 Z"/>
+						<path class="btn-shape" data-key="down" d="M110 154 A50 50 0 0 1 50 154 L66 136 A26 26 0 0 0 94 136 Z"/>
+						<path class="btn-shape" data-key="left" d="M46 150 A50 50 0 0 1 46 90 L64 106 A26 26 0 0 0 64 134 Z"/>
+						<circle class="btn-shape" data-key="ok" cx="80" cy="120" r="22"/>
+						<text class="label" x="80" y="124">OK</text>
+						<rect class="btn-shape" data-key="back" x="34" y="196" width="40" height="40" rx="20"/>
+						<text class="label" x="54" y="220">BACK</text>
+						<rect class="btn-shape" x="86" y="196" width="40" height="40" rx="20"/>
+						<text class="label" x="106" y="220">☰</text>
+						<rect class="btn-shape" x="34" y="252" width="92" height="34" rx="17"/>
+						<text class="label" x="80" y="273">HOME</text>
+						<rect class="btn-shape" x="56" y="306" width="48" height="76" rx="24"/>
+						<text class="label" x="80" y="330">+</text><text class="label" x="80" y="366">−</text>
+					</svg>
+					<div class="press" id="press">UP</div>
+				</div>
+				<div class="back-grid">
+					<div class="card reveal"><div class="where">Home screen</div><h3>Goes back a screen</h3><p>ROM list to consoles, any screen to Home, just like B on a controller.</p></div>
+					<div class="card reveal"><div class="where">Websites</div><h3>Browser Back</h3><p>MovieDB, streaming sites, anything in the kiosk. Links stay in one tab so Back always works.</p></div>
+					<div class="card reveal"><div class="where">Games</div><h3>Closes the game</h3><p>Emulators, Steam games and anything ACID TV launched quit cleanly. RetroArch saves on the way out.</p></div>
+					<div class="card reveal"><div class="where">Videos</div><h3>Stops and remembers</h3><p>mpv closes and saves your place for next time.</p></div>
+					<div class="card reveal span-2" style="grid-column: span 2"><div class="where">Everywhere else</div><h3>Still a right click</h3><p>On the desktop and in other apps the button keeps doing what it always did.</p></div>
+				</div>
+			</div>
+		</section>
+
+		<section class="section wrap" id="install">
+			<div class="section-head reveal">
+				<div class="eyebrow">Install</div>
+				<h2>From a spare PC to a TV box <span class="grad-text">in a minute</span></h2>
+				<p>An old PC with Ubuntu or Debian and GNOME, plugged into the TV over HDMI.</p>
+			</div>
+			<div class="terminal reveal">
+				<div class="top"><i></i><i></i><i></i><span>~</span><button class="copy" data-copy="git clone https://github.com/acidvegas/acidtv ~/acidtv &amp;&amp; ~/acidtv/install.sh">Copy</button></div>
+				<pre id="term"><span class="p">$</span> git clone https://github.com/acidvegas/acidtv ~/acidtv
+<span class="p">$</span> ~/acidtv/install.sh
+<span class="c"># log out and back in, the TV walks you through the rest</span><span class="cursor"></span></pre>
+			</div>
+			<div class="steps">
+				<div class="card reveal"><b class="grad-text">01</b><h3>Clone</h3><p>Grab the repo into your home folder.</p></div>
+				<div class="card reveal"><b class="grad-text">02</b><h3>Install</h3><p>The script installs mpv, RetroArch and its cores, the kiosk and the remote helper, and turns off the lock screen and sleep.</p></div>
+				<div class="card reveal"><b class="grad-text">03</b><h3>Grab the remote</h3><p>ACID TV opens fullscreen and a quick setup on the TV does the rest.</p></div>
+			</div>
+			<p style="text-align:center;margin-top:30px;color:var(--muted)">Full setup, configuration and remote guide in the <a href="docs.html" style="color:var(--cyan)">docs</a>.</p>
+		</section>
+
+		<section class="wrap">
+			<div class="final reveal">
+				<h2><span class="grad-text">Hack the planet.</span><br>Start with your TV.</h2>
+				<p>The demo runs the real home screen right in your browser.</p>
+				<div class="cta" style="display:flex;justify-content:center;gap:14px;flex-wrap:wrap">
+					<a class="btn primary" href="demo/"><svg><use href="#i-play"/></svg>Try the live demo</a>
+					<a class="btn" href="https://github.com/acidvegas/acidtv"><svg><use href="#i-github"/></svg>Star on GitHub</a>
+				</div>
+			</div>
+		</section>
+	</main>
+
+	<footer>
+		<div class="wrap">
+			<a class="brand" href="./" style="display:flex;align-items:center;gap:10px;font:900 18px Orbitron,sans-serif"><svg class="skull" width="26" height="26"><use href="#i-skull"/></svg>ACID TV</a>
+			<nav><a href="docs.html">Docs</a><a href="demo/">Demo</a><a href="https://github.com/acidvegas/acidtv">GitHub</a><a href="https://github.com/acidvegas/acidtv/blob/main/LICENSE">ISC License</a></nav>
+			<span>Made by acidvegas</span>
+		</div>
+	</footer>
+</body>
+</html>

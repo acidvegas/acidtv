@@ -1,0 +1,283 @@
+<!-- acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv) -->
+<!-- docs.html - project documentation -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Docs - ACID TV</title>
+	<meta name="description" content="Install, configure and use ACID TV, the open source smart TV home screen for Linux.">
+	<meta name="theme-color" content="#05060b">
+	<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/lenis@1.3.4/dist/lenis.css">
+	<link rel="stylesheet" href="assets/site.css">
+	<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js" defer></script>
+	<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js" defer></script>
+	<script src="https://cdn.jsdelivr.net/npm/lenis@1.3.4/dist/lenis.min.js" defer></script>
+	<script src="assets/site.js" defer></script>
+</head>
+<body>
+	<svg width="0" height="0" style="position:absolute">
+		<defs><linearGradient id="skull-grad" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#00e0ff"/><stop offset=".5" stop-color="#8b5cff"/><stop offset="1" stop-color="#ff4d8d"/></linearGradient></defs>
+		<symbol id="i-skull" viewBox="0 0 24 24"><path d="M12 2.5c-4.7 0-8 3.2-8 7.6 0 2.5 1.1 4.3 2.8 5.4V19a1.5 1.5 0 0 0 1.5 1.5h7.4a1.5 1.5 0 0 0 1.5-1.5v-3.5c1.7-1.1 2.8-2.9 2.8-5.4 0-4.4-3.3-7.6-8-7.6z"/><circle cx="8.9" cy="10.8" r="1.8"/><circle cx="15.1" cy="10.8" r="1.8"/><path d="M12 13.6l-1.1 2.1h2.2z"/><path d="M10 20.5v-2.3M12 20.5v-2.3M14 20.5v-2.3"/></symbol>
+		<symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .5a11.5 11.5 0 0 0-3.6 22.4c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.9 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A11.5 11.5 0 0 0 12 .5z"/></symbol>
+		<symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M7 4.5v15l12.5-7.5z"/></symbol>
+	</svg>
+
+	<div class="aurora"><span></span><span></span><span></span></div>
+	<div class="grid-bg"></div>
+
+	<header class="nav">
+		<div class="wrap bar">
+			<a class="brand" href="./"><svg class="skull"><use href="#i-skull"/></svg>ACID TV</a>
+			<nav class="links">
+				<a href="./#features">Features</a>
+				<a href="./#savers">Screensavers</a>
+				<a href="./#remote">Remote</a>
+				<a href="docs.html" style="color:var(--text)">Docs</a>
+				<a href="https://github.com/acidvegas/acidtv" aria-label="GitHub"><svg width="20" height="20"><use href="#i-github"/></svg></a>
+			</nav>
+			<a class="btn primary" href="demo/"><svg><use href="#i-play"/></svg>Live demo</a>
+		</div>
+	</header>
+
+	<main class="wrap docs">
+		<aside>
+			<div class="group">Start</div>
+			<a href="#overview">Overview</a>
+			<a href="#requirements">Requirements</a>
+			<a href="#install">Install</a>
+			<a href="#update">Update</a>
+			<div class="group">Configure</div>
+			<a href="#first-run">First run setup</a>
+			<a href="#settings">Settings screen</a>
+			<a href="#env">.env</a>
+			<a href="#config">config.json</a>
+			<a href="#tiles">Tiles and logos</a>
+			<a href="#games">PC games</a>
+			<a href="#consoles">Consoles</a>
+			<a href="#local">Local videos</a>
+			<div class="group">Use</div>
+			<a href="#remote">Remote setup</a>
+			<a href="#back">The BACK button</a>
+			<a href="#phone">Phone remote</a>
+			<a href="#controller">Game controller</a>
+			<a href="#screensaver">Screensaver</a>
+			<a href="#voice">Voice typing</a>
+			<a href="#moviedb">MovieDB</a>
+			<div class="group">Reference</div>
+			<a href="#layout">Repository layout</a>
+			<a href="#how">How it works</a>
+			<a href="#security">Security</a>
+			<a href="#troubleshooting">Troubleshooting</a>
+			<a href="#uninstall">Uninstall</a>
+		</aside>
+
+		<article>
+			<h1><span class="grad-text">Docs</span></h1>
+			<p>Everything you need to turn a Linux PC into an ACID TV box. Want to look around first? The <a href="demo/">live demo</a> runs the real home screen with sample data.</p>
+
+			<h2 id="overview">Overview</h2>
+			<p>ACID TV is a fullscreen home screen for a PC connected to your TV. When GNOME logs in, a kiosk Firefox opens the home screen, served by a small Python program on <code>localhost</code>. From there you open streaming sites, launch Steam and other games, play console ROMs in RetroArch and watch your own videos in mpv, all with an air mouse remote, a game controller or a keyboard.</p>
+			<img src="assets/media/home.webp" alt="The ACID TV home screen" loading="lazy">
+
+			<h2 id="requirements">Requirements</h2>
+			<ul>
+				<li>A PC that can run Ubuntu 24.04 or newer, or Debian 13 or newer, with the GNOME desktop <em>(GNOME 46 to 50)</em></li>
+				<li>An HDMI cable to the TV, and an air mouse, a keyboard remote, a game controller or your phone</li>
+			</ul>
+			<p>The installer adds everything else: Python, mpv, Flatpak, RetroArch and its cores, and Firefox if it is missing. Steam is optional and installed separately. Voice typing needs <a href="https://github.com/ggml-org/whisper.cpp">whisper.cpp</a> built in <code>~/whisper.cpp</code>.</p>
+			<p>Other distributions with GNOME work too if you install python3, mpv, flatpak, wireplumber and Firefox yourself, the installer tells you when it can't do it for you.</p>
+
+			<h2 id="install">Install</h2>
+			<p>Clone the repo into your home folder, the service and autostart files expect it at <code>~/acidtv</code>, then run the installer:</p>
+			<pre><code>git clone https://github.com/acidvegas/acidtv ~/acidtv
+~/acidtv/install.sh</code></pre>
+			<p>Run it as the user that will be logged in on the TV, it asks for sudo when it needs it. It:</p>
+			<ul>
+				<li>installs the packages ACID TV uses</li>
+				<li>asks whether to install RetroArch and download the seven console cores, and makes a ROM folder for each console in <code>~/Games/ROMs</code></li>
+				<li>installs the <code>acidtv</code> server as a user service, adds the kiosk to autostart and to the app grid</li>
+				<li>copies the mpv settings, unless you already have your own</li>
+				<li>installs the ACID TV GNOME extension, plus voice typing when whisper.cpp is there</li>
+				<li>asks whether to make the PC act like a TV: log in by itself, no lock screen, no sleep, no blank screen and no notification popups</li>
+				<li>installs the BACK button helper as a system service</li>
+			</ul>
+			<p>Add <code>--yes</code> to answer yes to every question. Then log out and back in, or restart. ACID TV opens fullscreen and walks you through a quick setup on the TV.</p>
+
+			<h2 id="update">Update</h2>
+			<pre><code>cd ~/acidtv
+git pull
+./install.sh</code></pre>
+			<p>Your <code>.env</code>, <code>config.json</code> and <code>settings.json</code> are never overwritten. Log out and back in if the GNOME extension changed. <strong>Settings, System, Update ACID TV</strong> does the <code>git pull</code> from the TV and restarts the server, run <code>install.sh</code> afterwards when an update changes the system files.</p>
+
+			<h2 id="first-run">First run setup</h2>
+			<p>The first time ACID TV opens it walks through three things, all with the remote: setting up the remote's buttons, your ZIP code or city for the weather, and which streaming services you use. Every step can be skipped and changed later. Run it again from <strong>Settings, System</strong>.</p>
+			<img src="assets/media/wizard.webp" alt="First run setup" loading="lazy">
+
+			<h2 id="settings">Settings screen</h2>
+			<p>The gear at the top of the home screen opens Settings. Everything here is saved in <code>settings.json</code> in the ACID TV folder, git ignores it.</p>
+			<table>
+				<tr><th>Tab</th><th>What it does</th></tr>
+				<tr><td>Weather &amp; clock</td><td>Type a ZIP or postal code or a city with the on-screen keyboard, pick the match, and the weather and the clock's timezone follow it. °F or °C, 12 or 24 hour clock</td></tr>
+				<tr><td>Streaming</td><td>Turn MovieDB and 18 streaming services on or off: Netflix, YouTube, Prime Video, Disney+, HBO Max, Hulu, Apple TV+, Paramount+, Peacock, Crunchyroll, Tubi, Pluto TV, The Roku Channel, Plex, Twitch, Sling TV, Fubo and Spotify</td></tr>
+				<tr><td>Games</td><td>Shows what is installed: Steam and how many games it has <em>(show or hide them)</em>, RetroArch and its cores, and how many games each console has. Pick the ROMs and box art folders here</td></tr>
+				<tr><td>Local videos</td><td>Pick the Movies, Shows and Unsorted folders, on the PC or a USB drive, with a folder picker that works with the remote</td></tr>
+				<tr><td>Remote</td><td>Pick your remote and map its buttons, see <a href="#remote">Remote setup</a></td></tr>
+				<tr><td>Phone remote</td><td>Turn the phone remote on or off and pair phones, see <a href="#phone">Phone remote</a></td></tr>
+				<tr><td>System</td><td>Volume, which output the sound comes out of, restart, shut down, update ACID TV and run the first run setup again</td></tr>
+			</table>
+			<img src="assets/media/settings-streaming.webp" alt="Streaming services in Settings" loading="lazy">
+			<p>Location lookups use the <a href="https://open-meteo.com/en/docs/geocoding-api">Open-Meteo geocoder</a>, the same service the forecast comes from, nothing else is contacted.</p>
+
+			<h2 id="env">.env</h2>
+			<p>A few things only make sense to set in a file. They live in <code>.env</code>, which git ignores. Folders for videos and ROMs are picked on the TV in Settings.</p>
+			<table>
+				<tr><th>Setting</th><th>Description</th></tr>
+				<tr><td><code>PORT</code></td><td>Port the home screen is served on, localhost only <em>(default <code>8080</code>)</em></td></tr>
+				<tr><td><code>MOVIEDB_URL</code></td><td>Where the MovieDB tile goes <em>(default <code>https://movies.supernets.org/?remote=1</code>)</em></td></tr>
+				<tr><td><code>PHONE_PORT</code></td><td>Port for the phone remote on your network, only open while it is turned on <em>(default <code>PORT</code> + 1)</em></td></tr>
+				<tr><td><code>PHONE_LISTEN</code></td><td>Address the phone remote listens on, empty for every network. Set it to a VPN address to keep it off your Wi-Fi</td></tr>
+				<tr><td><code>PHONE_URL</code></td><td>Link and QR code the TV shows for the phone remote, like a VPN name for the PC <em>(empty uses the home network address)</em></td></tr>
+			</table>
+			<p>Restart the server after changing it: <code>systemctl --user restart acidtv</code>.</p>
+
+			<h2 id="config">config.json</h2>
+			<p>Your own extra tiles live in <code>config.json</code>, also ignored by git. Start from <code>config.example.json</code>. It is optional: without it you get the streaming services, Steam games and consoles. A mistake in it shows up as a message on the TV and the rest still loads.</p>
+			<table>
+				<tr><th>Key</th><th>Description</th></tr>
+				<tr><td><code>search_url</code></td><td>Search engine for the Search screen, <code>{q}</code> is replaced with what you typed</td></tr>
+				<tr><td><code>local_games</code></td><td>Extra tiles on the PC Games tab</td></tr>
+				<tr><td><code>watch</code></td><td>Extra tiles on the Stream screen, next to the services picked in Settings</td></tr>
+				<tr><td><code>social</code></td><td>Tiles on the Yaps screen</td></tr>
+				<tr><td><code>acid_games</code></td><td>Tiles on the web games tab of the Games screen</td></tr>
+			</table>
+
+			<h3 id="tiles">Tiles and logos</h3>
+			<p>Stream and Yaps tiles take an <code>id</code>, <code>name</code>, <code>url</code> and a brand <code>color</code>. Put a logo for one of your own tiles in <code>~/acidtv/logos/&lt;id&gt;.svg</code> <em>(or .png, the folder is ignored by git)</em>, otherwise the name is drawn in the brand color.</p>
+			<pre><code>{"id": "watch-netflix", "name": "Netflix", "url": "https://www.netflix.com/browse", "color": "#e50914"}</code></pre>
+			<p>Yaps tiles can also show how many people are online: add a <code>count_url</code> that returns <code>{"count": 42}</code>.</p>
+			<p>Web game tiles take an <code>id</code>, <code>name</code>, <code>url</code> and an <code>art</code> image URL.</p>
+
+			<h3 id="games">PC games</h3>
+			<p>Steam games show up by themselves, with a Steam tile that opens Big Picture. ACID TV reads every Steam library folder of the regular or the Flatpak Steam and lists the fully installed games with their library art, skipping Proton and other tools. Games still downloading appear once they finish.</p>
+			<p>Anything else can be added to <code>local_games</code> with the command to run and an icon:</p>
+			<pre><code>{"id": "supertux", "name": "SuperTux", "argv": ["supertux2"], "art": "/usr/share/icons/hicolor/256x256/apps/supertux2.png"}</code></pre>
+			<p>Each game runs in its own systemd user unit, so it keeps running if the home screen restarts, and the BACK button knows it can close it.</p>
+
+			<h3 id="consoles">Consoles</h3>
+			<p>RetroArch is found by itself, the Flatpak or a regular install. Put ROMs in a folder per console inside the ROMs folder <em>(<code>~/Games/ROMs</code> unless you pick another one in <strong>Settings, Games</strong>)</em>:</p>
+			<table>
+				<tr><th>Folder</th><th>Console</th><th>File types</th><th>RetroArch core</th></tr>
+				<tr><td><code>nes</code></td><td>NES</td><td>.nes .zip .7z</td><td>nestopia</td></tr>
+				<tr><td><code>snes</code></td><td>Super Nintendo</td><td>.sfc .smc .zip .7z</td><td>snes9x</td></tr>
+				<tr><td><code>n64</code></td><td>Nintendo 64</td><td>.n64 .v64 .z64 .zip .7z</td><td>mupen64plus_next</td></tr>
+				<tr><td><code>gbc</code></td><td>Game Boy Color</td><td>.gb .gbc .zip .7z</td><td>gambatte</td></tr>
+				<tr><td><code>gba</code></td><td>GBA</td><td>.gba .zip .7z</td><td>mgba</td></tr>
+				<tr><td><code>psx</code></td><td>PlayStation</td><td>.chd .cue .m3u .pbp</td><td>pcsx_rearmed</td></tr>
+				<tr><td><code>psp</code></td><td>PSP</td><td>.chd .cso .iso .pbp</td><td>ppsspp</td></tr>
+			</table>
+			<p>Console tiles only show for consoles that have games, and only when RetroArch is installed. Subfolders are fine. Files in a <code>bios</code> folder, per-track cue files and dot files <em>(copies still in progress)</em> are skipped. A disc named <code>cd 1</code> inside a game folder is listed as <code>Game - cd 1</code>. Box art goes in the box art folder as <code>&lt;console&gt;/&lt;game name&gt;.png</code>.</p>
+			<img src="assets/media/consoles.webp" alt="Consoles tab" loading="lazy">
+
+			<h3 id="local">Local videos</h3>
+			<p>The Local screen browses the three folders picked in <strong>Settings, Local videos</strong>. Folders only show up when they hold videos somewhere inside. Posters come from a <code>poster.jpg</code> inside a folder, or <code>&lt;video name&gt;-poster.jpg</code> next to a file.</p>
+			<p>Videos play fullscreen in mpv. Picking an episode on the Shows tab queues the rest of the season after it. mpv saves the position when you close it, so the next play picks up where you left off.</p>
+			<div class="note">If the folders are on a USB drive that is unplugged, the Local screen says so instead of showing an empty list.</div>
+
+			<h2 id="remote">Remote setup</h2>
+			<p>Click the remote icon in the top bar of the home screen. Pick your remote from the list of connected devices, then press each button it asks for: Up, Down, Left, Right, OK and Back. The setup is saved in <code>settings.json</code> and the home screen and the BACK helper pick it up right away.</p>
+			<p>Out of the box ACID TV expects a typical air mouse: the d-pad sends arrow keys, OK is a left click and BACK is a right click, so most air mice work with no setup. Until a remote is picked, the right click of any USB or Bluetooth mouse acts as BACK in the kiosk. If any button doesn't work, pick your remote and press each button. BACK can be a mouse button or almost any key; the other buttons can be any key at all.</p>
+			<p>A game controller can cancel a remote setup halfway through with B.</p>
+
+			<h2 id="back">The BACK button</h2>
+			<p>BACK does the obvious thing for whatever is on screen:</p>
+			<table>
+				<tr><th>In front</th><th>BACK does</th></tr>
+				<tr><td>Home screen</td><td>Goes back a screen <em>(ROM list to consoles, anything else to Home)</em></td></tr>
+				<tr><td>Websites in the kiosk</td><td>Browser Back. Links open in the same tab, so Back always returns to where you were</td></tr>
+				<tr><td>A game ACID TV started, RetroArch or a Steam game</td><td>Closes it. RetroArch saves on the way out</td></tr>
+				<tr><td>mpv</td><td>Closes the video and saves the position, whatever button BACK is</td></tr>
+				<tr><td>Anything else</td><td>Nothing changes, it stays a right click</td></tr>
+			</table>
+			<p>This is done by <code>backkey.py</code>, a small service that watches the remote, and the <code>acidtv</code> GNOME extension, which tells it which window is in front.</p>
+
+			<h2 id="phone">Phone remote</h2>
+			<p>Any phone on the same Wi-Fi can be a remote and a keyboard. Turn it on in <strong>Settings, Phone remote</strong>, scan the QR code with the phone and type the 6 digit pairing code shown on the TV. The phone stays paired; sign every phone out from the same screen.</p>
+			<p>The phone has a d-pad, OK, Back, Home, volume and a text box that types on the TV, into the search box, a website or anything else that has focus. Keys are typed by the ACID TV GNOME extension, so they work in games and websites too.</p>
+			<img src="assets/media/settings-phone.webp" alt="Phone remote pairing" loading="lazy">
+			<div class="note">The phone remote is the only part of ACID TV that listens on your network, and only while it is turned on. If the PC runs a firewall, allow the port: <code>sudo ufw allow 8081/tcp</code> <em>(or your <code>PHONE_PORT</code>)</em>. Already use a VPN on your phone? Set <code>PHONE_LISTEN</code> and <code>PHONE_URL</code> to the PC's VPN address and the phone remote only answers there.</div>
+
+			<h2 id="controller">Game controller</h2>
+			<p>Any controller the browser sees works on the home screen: the d-pad or left stick moves the highlight, A opens and B goes back. The controller is ignored while a game is in front, so it doesn't steer the menu behind your game.</p>
+
+			<h2 id="screensaver">Screensaver</h2>
+			<p>After five minutes without input the home screen turns into a screensaver that changes mode every ten seconds. There are 24 modes, from a bouncing logo and synthwave grid to plasma, Julia sets, the matrix and scrolling ANSI art. Every mode shows the ACID TV logo and the time. Any button wakes it, and that first press doesn't do anything else. Click the ACID TV title to preview it.</p>
+
+			<h2 id="voice">Voice typing</h2>
+			<p>The <code>acidtv-voice</code> extension puts a floating mic button in the corner of the screen. Click it, talk, click anywhere to stop, and the words are typed into whatever box has focus. Speech is transcribed on the PC with whisper.cpp, nothing is sent anywhere. It expects whisper.cpp built in <code>~/whisper.cpp</code> with the <code>ggml-base.en</code> model.</p>
+
+			<h2 id="moviedb">MovieDB</h2>
+			<p>The MovieDB tile opens <a href="https://movies.supernets.org">movies.supernets.org</a> with <code>?remote=1</code>, which turns on its remote mode: the arrow keys move a highlight across movies, buttons and the streaming links, and OK opens the highlight. Point <code>MOVIEDB_URL</code> at your own MovieDB server if you run one.</p>
+
+			<h2 id="layout">Repository layout</h2>
+			<table>
+				<tr><th>Path</th><th>What it is</th></tr>
+				<tr><td><code>acidtv.py</code></td><td>The server: tiles, Steam, ROMs, local videos, weather, launching</td></tr>
+				<tr><td><code>install.sh</code></td><td>Installer</td></tr>
+				<tr><td><code>web/</code></td><td>The home screen itself and the phone remote page: HTML, CSS, JavaScript, fonts and logos</td></tr>
+				<tr><td><code>system/</code></td><td>The systemd services, autostart entry, kiosk script, BACK helper and Firefox and mpv settings</td></tr>
+				<tr><td><code>gnome/</code></td><td>The ACID TV GNOME Shell extension and the optional voice typing extension</td></tr>
+				<tr><td><code>docs/</code></td><td>This site and the demo's sample data</td></tr>
+			</table>
+
+			<h2 id="how">How it works</h2>
+			<ul>
+				<li><code>acidtv.py</code> serves <code>web/</code> and a small JSON API on <code>127.0.0.1</code>. It refuses requests for any other host name, and other websites can't post to it.</li>
+				<li><code>system/acidtv-kiosk.sh</code> opens Firefox in kiosk mode with its own profile, so it never touches your normal browser. It works with the Firefox snap, a regular Firefox or Firefox ESR, and the Flatpak.</li>
+				<li>Games and videos are started with <code>systemd-run --user</code> so each one is its own unit.</li>
+				<li><code>backkey.py</code> reads the remote from <code>/dev/input</code> and presses the browser Back shortcut through <code>/dev/uinput</code>, which is why it runs as a system service.</li>
+				<li>The <code>acidtv</code> GNOME extension writes the focused window to a file in your runtime folder and types phone remote keys sent to a socket only your user can open.</li>
+			</ul>
+
+			<h2 id="security">Security</h2>
+			<ul>
+				<li>The home screen server only listens on <code>127.0.0.1</code>, refuses any other host name and only accepts changes from its own page, so other websites can't drive it or frame it.</li>
+				<li>The phone remote listens on the network only while it is on, and every phone needs the pairing code once. Codes change every 10 minutes and guessing is rate limited. Pairings are stored as hashes.</li>
+				<li>The BACK helper keeps only the permissions it needs <em>(reading input devices, the virtual keyboard, and closing the TV user's own programs)</em>, never touches another user's processes and treats every file it reads as untrusted.</li>
+				<li>Nothing leaves the PC except the weather and location lookups to Open-Meteo and the websites you open.</li>
+			</ul>
+
+			<h2 id="troubleshooting">Troubleshooting</h2>
+			<h3>The home screen doesn't open at login</h3>
+			<p>Check the server with <code>systemctl --user status acidtv</code> and <code>journalctl --user -u acidtv</code>, then make sure <code>~/.config/autostart/acidtv.desktop</code> exists.</p>
+			<h3>BACK does nothing</h3>
+			<p>Check <code>systemctl status backkey</code> and that the extension is on with <code>gnome-extensions list --enabled</code>. New extensions only load after logging out and back in. Then pick your remote in <strong>Settings, Remote</strong>.</p>
+			<h3>A tile says it isn't installed</h3>
+			<p>The message names the missing program. Run <code>install.sh</code> again, or install it yourself.</p>
+			<h3>A Steam game is missing</h3>
+			<p>Only fully installed games are listed. Reopen the Games screen after the download finishes.</p>
+			<h3>Weather or the clock look wrong</h3>
+			<p>Pick your location again in <strong>Settings, Weather &amp; clock</strong>, the clock follows its timezone.</p>
+
+			<h2 id="uninstall">Uninstall</h2>
+			<pre><code>systemctl --user disable --now acidtv
+rm ~/.config/systemd/user/acidtv.service ~/.config/autostart/acidtv.desktop
+rm ~/.local/share/applications/acidtv.desktop
+rm -r ~/.local/share/gnome-shell/extensions/acidtv@acidvegas ~/.local/share/gnome-shell/extensions/acidtv-voice@acidvegas
+sudo systemctl disable --now backkey
+sudo rm /etc/systemd/system/backkey.service
+sudo rm -r /usr/local/lib/acidtv</code></pre>
+			<p>Then delete <code>~/acidtv</code> and, if you like, the kiosk profile <em>(<code>~/snap/firefox/common/acidtv-profile</code> for the Firefox snap, <code>~/.local/share/acidtv-profile</code> otherwise)</em>.</p>
+		</article>
+	</main>
+
+	<footer>
+		<div class="wrap">
+			<a class="brand" href="./" style="display:flex;align-items:center;gap:10px;font:900 18px Orbitron,sans-serif"><svg class="skull" width="26" height="26"><use href="#i-skull"/></svg>ACID TV</a>
+			<nav><a href="./">Home</a><a href="demo/">Demo</a><a href="https://github.com/acidvegas/acidtv">GitHub</a><a href="https://github.com/acidvegas/acidtv/blob/main/LICENSE">ISC License</a></nav>
+			<span>Made by acidvegas</span>
+		</div>
+	</footer>
+</body>
+</html>

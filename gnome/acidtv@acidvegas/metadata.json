@@ -1,0 +1,7 @@
+{
+	"uuid"          : "acidtv@acidvegas",
+	"name"          : "ACID TV",
+	"description"   : "Lets the ACID TV remote helpers see which window is in front and type keys from the phone remote",
+	"shell-version" : ["46", "47", "48", "49", "50"],
+	"url"           : "https://github.com/acidvegas/acidtv"
+}

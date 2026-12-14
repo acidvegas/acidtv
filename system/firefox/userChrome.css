@@ -1,0 +1,17 @@
+/* acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv) */
+/* userChrome.css - kiosk Firefox shows only a slim bar with big Home, Back and Reload buttons */
+
+#titlebar, #TabsToolbar, #PersonalToolbar, #urlbar-container, #search-container, #sidebar-main, #nav-bar-overflow-button, #unified-extensions-button, #PanelUI-button, toolbarspring, .titlebar-spacer { display: none !important; }
+
+#navigator-toolbox { visibility: visible !important; margin-top: 0 !important; border: none !important; }
+#nav-bar { height: 76px !important; padding: 0 24px !important; background: #0b0d16 !important; border-bottom: 3px solid !important; border-image: linear-gradient(90deg, #00e0ff, #8b5cff 50%, #ff4d8d) 1 !important; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.6) !important; }
+#nav-bar-customization-target { gap: 18px !important; }
+
+#nav-bar toolbarbutton { --toolbarbutton-border-radius: 14px; flex-direction: row !important; min-height: 60px !important; padding: 0 28px !important; margin: 8px 0 !important; border: 1px solid rgba(255, 255, 255, 0.14) !important; border-radius: 14px !important; background: rgba(28, 33, 54, 0.9) !important; color: #f3f5ff !important; }
+#nav-bar toolbarbutton:hover { background: linear-gradient(135deg, #8b5cff, #00b3ff) !important; border-color: transparent !important; color: #ffffff !important; box-shadow: 0 0 20px rgba(139, 92, 255, 0.6) !important; }
+#nav-bar toolbarbutton .toolbarbutton-icon { width: 36px !important; height: 36px !important; padding: 0 !important; background: none !important; fill: currentColor !important; }
+#nav-bar toolbarbutton .toolbarbutton-text { display: flex !important; font-size: 26px !important; font-weight: bold !important; padding: 0 0 0 12px !important; min-height: 0 !important; color: inherit !important; }
+#nav-bar toolbarbutton .toolbarbutton-badge-stack { padding: 0 !important; background: none !important; }
+
+/* Hide the bar on the ACID TV page itself, only show it on other sites */
+:root:has(.tabbrowser-tab[selected][label="ACID TV"]) #nav-bar { display: none !important; }

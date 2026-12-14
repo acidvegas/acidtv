@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<!-- acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv) -->
+<!-- index.html -->
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<title>ACID TV</title>
+	<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="style.css">
+	<script src="vendor/qrcode.js" defer></script>
+	<script src="app.js" defer></script>
+</head>
+<body>
+	<svg width="0" height="0" style="position: absolute">
+		<defs>
+			<linearGradient id="g-brand"   gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="24"><stop offset="0" stop-color="#00e0ff"/><stop offset="0.5" stop-color="#8b5cff"/><stop offset="1" stop-color="#ff4d8d"/></linearGradient>
+			<linearGradient id="g-stream"  gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="24"><stop offset="0" stop-color="#ff5f6d"/><stop offset="1" stop-color="#ffc371"/></linearGradient>
+			<linearGradient id="g-arcade"  gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="24"><stop offset="0" stop-color="#a66bff"/><stop offset="1" stop-color="#00d4ff"/></linearGradient>
+			<linearGradient id="g-social"  gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="24"><stop offset="0" stop-color="#00f5a0"/><stop offset="1" stop-color="#00b3ff"/></linearGradient>
+			<linearGradient id="g-search"  gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="24"><stop offset="0" stop-color="#4facfe"/><stop offset="1" stop-color="#00f2fe"/></linearGradient>
+			<linearGradient id="g-desktop" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="24"><stop offset="0" stop-color="#f7971e"/><stop offset="1" stop-color="#ffd200"/></linearGradient>
+		</defs>
+		<symbol id="i-skull" viewBox="0 0 24 24"><path d="M12 2.5c-4.7 0-8 3.2-8 7.6 0 2.5 1.1 4.3 2.8 5.4V19a1.5 1.5 0 0 0 1.5 1.5h7.4a1.5 1.5 0 0 0 1.5-1.5v-3.5c1.7-1.1 2.8-2.9 2.8-5.4 0-4.4-3.3-7.6-8-7.6z"/><circle cx="8.9" cy="10.8" r="1.8"/><circle cx="15.1" cy="10.8" r="1.8"/><path d="M12 13.6l-1.1 2.1h2.2z"/><path d="M10 20.5v-2.3M12 20.5v-2.3M14 20.5v-2.3"/></symbol>
+		<symbol id="i-stream" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="14" rx="2.5"/><path d="M8 2l4 4 4-4"/><path d="M10 10.2v5.6l4.8-2.8z"/></symbol>
+		<symbol id="i-arcade" viewBox="0 0 24 24"><path d="M6 11h4M8 9v4"/><circle cx="15" cy="12" r="0.6"/><circle cx="17.5" cy="9.8" r="0.6"/><path d="M17.32 5H6.68a4 4 0 0 0-3.98 3.59l-.9 8.1A2.5 2.5 0 0 0 4.29 19.5c.86 0 1.66-.44 2.12-1.17L8 16h8l1.59 2.33c.46.73 1.26 1.17 2.12 1.17a2.5 2.5 0 0 0 2.49-2.81l-.9-8.1A4 4 0 0 0 17.32 5z"/></symbol>
+		<symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="M20.5 20.5l-5-5"/></symbol>
+		<symbol id="i-social" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M15.5 4.7a3.5 3.5 0 0 1 0 6.6"/><path d="M18 14.3a6.5 6.5 0 0 1 3.5 5.7"/></symbol>
+		<symbol id="i-desktop" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2.5"/><path d="M8 21h8M12 17v4"/></symbol>
+		<symbol id="i-drive" viewBox="0 0 24 24"><rect x="2.5" y="13" width="19" height="7" rx="2"/><path d="M5 13l2.4-7.2A1.5 1.5 0 0 1 8.8 4.8h6.4a1.5 1.5 0 0 1 1.4 1L19 13"/><path d="M6 16.5h5"/><path d="M17 16.5h.01" stroke-width="2.4"/></symbol>
+		<symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></symbol>
+		<symbol id="i-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M10 8.5v7l5.5-3.5z"/></symbol>
+		<symbol id="i-up" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol>
+		<symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+		<symbol id="i-net" viewBox="0 0 24 24"><path d="M4 20v-3M9 20v-6M14 20v-9.5M19 20V4"/></symbol>
+		<symbol id="w-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></symbol>
+		<symbol id="w-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></symbol>
+		<symbol id="w-partly" viewBox="0 0 24 24"><path d="M8 3.5v1.5M3.5 8H2M4.8 4.8l1 1M13.2 4.8l-1 1M5.6 11.3A3.5 3.5 0 1 1 11.6 7"/><path d="M8.5 20h9a4 4 0 0 0 .4-8 5.5 5.5 0 0 0-10.6 1.5A3.3 3.3 0 0 0 8.5 20z"/></symbol>
+		<symbol id="w-cloud" viewBox="0 0 24 24"><path d="M7 19h10.5a4.5 4.5 0 0 0 .5-9 6 6 0 0 0-11.6 1.8A3.6 3.6 0 0 0 7 19z"/></symbol>
+		<symbol id="w-fog" viewBox="0 0 24 24"><path d="M6.5 13h11a4 4 0 0 0 .4-8 5.5 5.5 0 0 0-10.6 1.5A3.3 3.3 0 0 0 6.5 13zM3 16.5h18M5 20h14"/></symbol>
+		<symbol id="w-rain" viewBox="0 0 24 24"><path d="M7 15h10.5a4.5 4.5 0 0 0 .5-9 6 6 0 0 0-11.6 1.8A3.6 3.6 0 0 0 7 15zM8 18l-1 3M12.5 18l-1 3M17 18l-1 3"/></symbol>
+		<symbol id="w-snow" viewBox="0 0 24 24"><path d="M7 15h10.5a4.5 4.5 0 0 0 .5-9 6 6 0 0 0-11.6 1.8A3.6 3.6 0 0 0 7 15z"/><path d="M8 18.5h.01M12 20.5h.01M16 18.5h.01M10 22h.01M14 22h.01" stroke-width="2.6"/></symbol>
+		<symbol id="w-storm" viewBox="0 0 24 24"><path d="M7 15h10.5a4.5 4.5 0 0 0 .5-9 6 6 0 0 0-11.6 1.8A3.6 3.6 0 0 0 7 15z"/><path d="M13 13.5l-3 4.5h4l-3 4.5"/></symbol>
+		<symbol id="i-temp" viewBox="0 0 24 24"><path d="M14 14.8V4.5a2 2 0 0 0-4 0v10.3a4 4 0 1 0 4 0z"/><path d="M12 9v8" stroke-width="2.4"/></symbol>
+		<symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v4M8.5 21.5h7"/></symbol>
+		<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+		<symbol id="i-mouse" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="6"/><path d="M12 6.5v4"/></symbol>
+		<symbol id="i-back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+	</svg>
+
+	<header>
+		<button id="back" class="hidden" onclick="show('home')"><svg class="icon"><use href="#i-back"/></svg>Home</button>
+		<div id="title" onclick="startSaver(true)"><svg class="icon"><use href="#i-skull"/></svg><div id="brand"><span>ACID TV</span><small>HACK THE PLANET</small></div></div>
+		<div id="right">
+			<div id="devices">
+				<span id="net" class="dev"><svg class="icon"><use href="#i-net"/></svg></span>
+				<span id="dev-temp" class="dev"><svg class="icon"><use href="#i-temp"/></svg><span id="temp-tip" class="tip"></span></span>
+				<span id="dev-mic" class="dev"><svg class="icon"><use href="#i-mic"/></svg></span>
+				<button id="dev-mouse" class="dev" onclick="settingsOpen('remote')"><svg class="icon"><use href="#i-mouse"/></svg><span class="tip">Set up the remote</span></button>
+				<span id="dev-pad" class="dev"><svg class="icon"><use href="#i-arcade"/></svg></span>
+				<button id="dev-settings" class="dev ok" onclick="settingsOpen()"><svg class="icon"><use href="#i-gear"/></svg><span class="tip">Settings</span></button>
+			</div>
+			<div id="weather" class="hidden">
+				<svg class="icon"><use id="weather-icon" href="#w-cloud"/></svg>
+				<div>
+					<div id="weather-temp"></div>
+					<div id="weather-desc"></div>
+				</div>
+			</div>
+			<div id="clock"><div id="time"></div><div id="date"></div></div>
+		</div>
+	</header>
+
+	<main>
+		<section id="view-home" class="view row">
+			<button class="tile big t-stream" onclick="show('watch')"><svg class="icon"><use href="#i-stream"/></svg><span class="label">Stream</span></button>
+			<button class="tile big t-arcade" onclick="show('arcade')"><svg class="icon"><use href="#i-arcade"/></svg><span class="label">Games</span></button>
+			<button class="tile big t-social" onclick="show('social')"><svg class="icon"><use href="#i-social"/></svg><span class="label">Yaps</span></button>
+			<button class="tile big t-search" onclick="show('search')"><svg class="icon"><use href="#i-search"/></svg><span class="label">Search</span></button>
+			<button class="tile big t-desktop" onclick="desktop()"><svg class="icon"><use href="#i-desktop"/></svg><span class="label">Desktop</span></button>
+		</section>
+
+		<section id="view-arcade" class="view hidden">
+			<div class="tabs">
+				<button id="tab-games" class="tab active" onclick="tab('games')">PC Games</button>
+				<button id="tab-consoles" class="tab" onclick="tab('consoles')">Consoles</button>
+				<button id="tab-acid" class="tab" onclick="tab('acid')">ACID//ARCADE</button>
+			</div>
+			<div id="grid-games" class="grid"></div>
+			<div id="grid-consoles" class="grid hidden"></div>
+			<div id="grid-acid" class="grid hidden"></div>
+		</section>
+
+		<section id="view-watch" class="view hidden">
+			<div id="grid-watch" class="grid"></div>
+		</section>
+
+		<section id="view-local" class="view hidden">
+			<div class="tabs">
+				<button id="ltab-movies" class="tab active" onclick="localTab('movies')">Movies</button>
+				<button id="ltab-shows" class="tab" onclick="localTab('shows')">Shows</button>
+				<button id="ltab-unsorted" class="tab" onclick="localTab('unsorted')">Unsorted</button>
+			</div>
+			<div class="local-bar">
+				<button id="local-up" class="pill hidden" onclick="localUp()"><svg class="icon"><use href="#i-up"/></svg>Up</button>
+				<div id="local-where"></div>
+			</div>
+			<div class="local-wrap">
+				<div id="local-list" class="local-grid"></div>
+				<div class="scroller">
+					<button onclick="scrollLocal(-1)"><svg class="icon"><use href="#i-up"/></svg></button>
+					<button onclick="scrollLocal(1)"><svg class="icon"><use href="#i-down"/></svg></button>
+				</div>
+			</div>
+		</section>
+
+		<section id="view-roms" class="view hidden">
+			<div class="local-bar">
+				<div id="roms-where"></div>
+				<input id="roms-search" type="text" placeholder="Search games - click the box" autocomplete="off" oninput="romsFilter()">
+			</div>
+			<div class="local-wrap">
+				<div id="roms-list" class="local-grid"></div>
+				<div class="scroller">
+					<button onclick="scrollLocal(-1, 'roms-list')"><svg class="icon"><use href="#i-up"/></svg></button>
+					<button onclick="scrollLocal(1, 'roms-list')"><svg class="icon"><use href="#i-down"/></svg></button>
+				</div>
+			</div>
+		</section>
+
+		<section id="view-social" class="view hidden">
+			<div id="grid-social" class="grid"></div>
+		</section>
+
+		<section id="view-settings" class="view hidden">
+			<div id="settings-tabs" class="tabs"></div>
+			<div id="settings-body"></div>
+		</section>
+
+		<section id="view-search" class="view hidden">
+			<form id="search-form" onsubmit="search(event)">
+				<input id="query" type="text" placeholder="Search - press OK on the box to type" autocomplete="off" onfocus="typing(true)" onblur="typing(false)" onclick="oskOpen(this, () => document.getElementById('search-form').requestSubmit())">
+				<button type="submit" class="go">Go</button>
+			</form>
+		</section>
+	</main>
+
+	<div id="osk" class="hidden"></div>
+
+	<div id="confirm" class="hidden">
+		<div class="box">
+			<div id="confirm-text"></div>
+			<div class="buttons">
+				<button id="confirm-yes" class="danger">Yes</button>
+				<button onclick="hide('confirm')">Cancel</button>
+			</div>
+		</div>
+	</div>
+
+	<div id="bg"><span></span><span></span><span></span><span></span></div>
+	<canvas id="fx"></canvas>
+
+	<div id="toast" class="hidden"></div>
+
+	<div id="saver" class="hidden">
+		<canvas id="saver-canvas" class="hidden"></canvas>
+		<div id="saver-trail"></div>
+		<div id="saver-box">
+			<div id="saver-spin">
+				<div id="saver-glitch">
+					<svg class="saver-skull"><use href="#i-skull"/></svg>
+					<img class="saver-face" src="img/acid.png" alt="">
+					<div id="saver-name">ACID TV</div>
+					<div id="saver-time"></div>
+				</div>
+			</div>
+		</div>
+		<div id="saver-fade"></div>
+	</div>
+</body>
+</html>

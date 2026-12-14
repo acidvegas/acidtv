@@ -1,0 +1,1274 @@
+#!/usr/bin/env python3
+# acidtv - Developed by acidvegas in Python (https://github.com/acidvegas/acidtv)
+# acidtv.py
+
+import asyncio
+import hashlib
+import hmac
+import ipaddress
+import json
+import logging
+import mimetypes
+import os
+import re
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import time
+import urllib.parse
+import urllib.request
+
+from pathlib import Path
+
+
+BASE = Path(__file__).resolve().parent
+WEB  = BASE / 'web' # Everything the browser loads
+HOME = Path.home()
+
+
+def load_env(path: Path) -> dict:
+	'''
+	Read KEY=value lines from a .env file, skipping blank lines and comments
+
+	:param path: .env file
+	'''
+
+	env = {}
+
+	if path.is_file():
+		for line in path.read_text().splitlines():
+			key, sep, value = line.partition('=')
+			if sep and not key.strip().startswith('#'):
+				env[key.strip()] = value.strip().strip('"\'')
+
+	return env
+
+
+ENV           = load_env(BASE / '.env')
+CONFIG_FILE   = BASE / 'config.json'   # Your own extra tiles, edited by hand
+SETTINGS_FILE = BASE / 'settings.json' # Everything the Settings screen changes
+PORT          = int(ENV.get('PORT') or 8080)
+PHONE_PORT    = int(ENV.get('PHONE_PORT') or PORT + 1)
+PHONE_LISTEN  = ENV.get('PHONE_LISTEN') or '0.0.0.0' # One address, like a VPN's, keeps the phone remote off the rest of the network
+PHONE_URL     = ENV.get('PHONE_URL', '')              # Link the TV shows, for a name phones know this PC by
+MOVIEDB_URL   = ENV.get('MOVIEDB_URL') or 'https://movies.supernets.org/?remote=1'
+HOSTS         = {f'127.0.0.1:{PORT}', f'localhost:{PORT}'}
+ORIGINS       = {f'http://{host}' for host in HOSTS}
+RUNTIME       = Path(os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}')
+FOCUS_FILE    = RUNTIME / 'acidtv-focus' # Class and PID of the focused window, written by the acidtv GNOME extension
+HELPER        = RUNTIME / 'acidtv.sock'  # The acidtv GNOME extension types keys sent here
+STEAM_DIRS    = [HOME / '.local/share/Steam', HOME / '.steam/steam', HOME / '.var/app/com.valvesoftware.Steam/.local/share/Steam', HOME / 'snap/steam/common/.local/share/Steam']
+FLATPAK_APPS  = [HOME / '.local/share/flatpak/app', Path('/var/lib/flatpak/app')]
+CUSTOM_LOGOS  = BASE / 'logos' # Logos for your own config.json tiles, kept out of git
+RETROARCHES   = [ # How RetroArch may be installed: label, command, cores folders
+	('RetroArch (Flatpak)', ['flatpak', 'run', 'org.libretro.RetroArch'], [HOME / '.var/app/org.libretro.RetroArch/config/retroarch/cores']),
+	('RetroArch',           ['retroarch'],                                 [HOME / '.config/retroarch/cores', Path('/usr/lib/x86_64-linux-gnu/libretro'), Path('/usr/lib/aarch64-linux-gnu/libretro'), Path('/usr/lib/libretro')]),
+]
+TOOLS         = re.compile(r'(Proton|Steam Linux Runtime|Steamworks Common Redistributables)\b') # Steam installs these like games
+LAUNCHED      = re.compile(r'/app\.slice/run-[^/]+\.service$', re.M) # Transient units games and players are started in
+VIDEO_EXT     = {'.avi', '.flv', '.m4v', '.mkv', '.mov', '.mp4', '.mpeg', '.mpg', '.ts', '.webm', '.wmv'}
+CONSOLES      = { # ROM folder name: (tile name, brand color, game file types, RetroArch core)
+	'nes' : ('NES',            '#e60012', {'.nes', '.zip', '.7z'},                 'nestopia'),
+	'snes': ('Super Nintendo', '#e60012', {'.sfc', '.smc', '.zip', '.7z'},         'snes9x'),
+	'n64' : ('Nintendo 64',    '#069330', {'.n64', '.v64', '.z64', '.zip', '.7z'}, 'mupen64plus_next'),
+	'gbc' : ('Game Boy Color', '#b80a41', {'.gb', '.gbc', '.zip', '.7z'},          'gambatte'),
+	'gba' : ('GBA',            '#4e4ba8', {'.gba', '.zip', '.7z'},                 'mgba'),
+	'psx' : ('PlayStation',    '#ffc001', {'.chd', '.cue', '.m3u', '.pbp'},        'pcsx_rearmed'),
+	'psp' : ('PSP',            '#e8e8e8', {'.chd', '.cso', '.iso', '.pbp'},        'ppsspp'),
+}
+SERVICES      = [ # Streaming catalog for the Stream screen: id, name, url, brand color
+	('watch-netflix',     'Netflix',          'https://www.netflix.com/browse',       '#e50914'),
+	('watch-youtube',     'YouTube',          'https://www.youtube.com/',             '#ff0033'),
+	('watch-prime',       'Prime Video',      'https://www.primevideo.com/',          '#00a8e1'),
+	('watch-disney',      'Disney+',          'https://www.disneyplus.com/',          '#113ccf'),
+	('watch-hbomax',      'HBO Max',          'https://play.hbomax.com/',             '#7b4dff'),
+	('watch-hulu',        'Hulu',             'https://www.hulu.com/',                '#1ce783'),
+	('watch-appletv',     'Apple TV+',        'https://tv.apple.com/',                '#e8e8ed'),
+	('watch-paramount',   'Paramount+',       'https://www.paramountplus.com/',       '#2f7bff'),
+	('watch-peacock',     'Peacock',          'https://www.peacocktv.com/',           '#f5c518'),
+	('watch-crunchyroll', 'Crunchyroll',      'https://www.crunchyroll.com/',         '#f47521'),
+	('watch-tubi',        'Tubi',             'https://tubitv.com/',                  '#a05cff'),
+	('watch-pluto',       'Pluto TV',         'https://pluto.tv/',                    '#fff200'),
+	('watch-roku',        'The Roku Channel', 'https://therokuchannel.roku.com/',     '#6f1ab1'),
+	('watch-plex',        'Plex',             'https://app.plex.tv/',                 '#e5a00d'),
+	('watch-twitch',      'Twitch',           'https://www.twitch.tv/',               '#9146ff'),
+	('watch-sling',       'Sling TV',         'https://watch.sling.com/',             '#1c9ce6'),
+	('watch-fubo',        'Fubo',             'https://www.fubo.tv/',                 '#fa4616'),
+	('watch-spotify',     'Spotify',          'https://open.spotify.com/',            '#1db954'),
+]
+DEFAULTS      = { # Settings before anything is changed on the Settings screen
+	'location' : None,
+	'units'    : 'f',
+	'clock'    : '12',
+	'services' : ['watch-netflix', 'watch-youtube', 'watch-prime', 'watch-disney', 'watch-hbomax', 'watch-hulu', 'watch-tubi', 'watch-pluto', 'watch-spotify'],
+	'moviedb'  : True,
+	'steam'    : True,
+	'media'    : {root: ENV.get(f'MEDIA_{root.upper()}', '') for root in ('movies', 'shows', 'unsorted')}, # .env values from older versions still count
+	'roms'     : ENV.get('ROMS') or '~/Games/ROMs',
+	'covers'   : ENV.get('ROM_COVERS') or '~/Games/covers',
+	'device'   : None,
+	'buttons'  : None,
+	'phone'    : {'enabled': False, 'tokens': []},
+	'setup'    : False,
+}
+ACTIONS       = ('up', 'down', 'left', 'right', 'ok', 'back') # Remote buttons the Settings screen maps
+MOUSE_CODES   = {0: 0x110, 1: 0x112, 2: 0x111, 3: 0x113, 4: 0x114} # Browser mouse button -> evdev BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, BTN_SIDE, BTN_EXTRA
+KEY_CODES     = { # Browser KeyboardEvent.code -> evdev key code, for keys a remote can use as BACK
+	'Escape': 1, 'Backspace': 14, 'Enter': 28, 'NumpadEnter': 96, 'Space': 57, 'Tab': 15, 'ContextMenu': 127, 'BrowserBack': 158, 'BrowserForward': 159, 'BrowserHome': 172,
+	'PageUp': 104, 'PageDown': 109, 'Home': 102, 'End': 107, 'Delete': 111, 'Insert': 110, 'ArrowUp': 103, 'ArrowDown': 108, 'ArrowLeft': 105, 'ArrowRight': 106,
+	'MediaPlayPause': 164, 'MediaStop': 166, 'MediaTrackNext': 163, 'MediaTrackPrevious': 165, 'AudioVolumeMute': 113, 'AudioVolumeDown': 114, 'AudioVolumeUp': 115,
+	**{f'Key{c}': n for c, n in zip('QWERTYUIOP', range(16, 26))}, **{f'Key{c}': n for c, n in zip('ASDFGHJKL', range(30, 39))}, **{f'Key{c}': n for c, n in zip('ZXCVBNM', range(44, 51))},
+	**{f'Digit{d}': n for d, n in zip('1234567890', range(2, 12))}, **{f'F{i}': 58 + i for i in range(1, 11)}, 'F11': 87, 'F12': 88,
+	**dict(zip((f'Numpad{d}' for d in '7894561230'), (71, 72, 73, 75, 76, 77, 79, 80, 81, 82))), 'NumpadAdd': 78, 'NumpadSubtract': 74, 'NumpadMultiply': 55, 'NumpadDivide': 98, 'NumpadDecimal': 83,
+}
+PHONE_KEYS    = { # Phone remote button -> keys the GNOME extension presses
+	'up': ['Up'], 'down': ['Down'], 'left': ['Left'], 'right': ['Right'], 'ok': ['Return'],
+}
+USER_AGENT    = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36'
+TRACK         = re.compile(r'\(track \d+\)', re.I) # Per-track cue files next to a disc's main cue
+DISC          = re.compile(r'(cd|disc) ?\d+', re.I)
+EPISODE       = re.compile(r'[Ss](\d{1,2})[ ._-]*[Ee][Pp]?(\d{1,3})') # S05E17, S05EP17, s05.e17
+TIMEZONE      = re.compile(r'[A-Za-z_]+(/[A-Za-z0-9_+\-]+){0,2}')
+WEATHER_URL   = 'https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,weather_code,is_day&temperature_unit={unit}&timezone=auto&forecast_days=1'
+GEOCODE_URL   = 'https://geocoding-api.open-meteo.com/v1/search?name={query}&count=6&language=en&format=json'
+WEATHER_TTL   = 600 # Seconds to reuse a forecast before asking again
+CACHED        = ('fonts/', 'logos/', 'data/', 'img/', 'vendor/') # Folders in web/ the browser may keep for a week
+SECURITY      = 'X-Frame-Options: DENY\r\nContent-Security-Policy: frame-ancestors \'none\'\r\nCross-Origin-Resource-Policy: same-origin\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n'
+LAN           = ipaddress.ip_network('192.168.0.0/16'), ipaddress.ip_network('10.0.0.0/8'), ipaddress.ip_network('172.16.0.0/12') # Home network ranges, not VPN or CGNAT
+PHONE         = {'server': None, 'code': '', 'expires': 0, 'tries': []} # Phone remote listener and its pairing code
+CACHE         = {} # name -> (time, value) for things that are slow to rebuild
+
+
+def browse(where: str) -> dict:
+	'''
+	List the folders inside a folder for the folder picker on the Settings screen
+
+	:param where: folder to open, ~ for home
+	'''
+
+	target = Path(where).expanduser().resolve()
+
+	if not target.is_dir():
+		target = HOME
+
+	try:
+		folders = sorted((child.name for child in target.iterdir() if child.is_dir() and not child.name.startswith('.')), key=str.lower)
+	except OSError:
+		folders = []
+
+	drives = [str(path) for base in (Path('/media') / HOME.name, Path('/mnt'), Path('/run/media') / HOME.name) if base.is_dir() for path in sorted(base.iterdir()) if path.is_dir()] # USB and other drives
+
+	return {'path': str(target), 'parent': str(target.parent) if target != target.parent else '', 'folders': folders[:500], 'places': [str(HOME), *drives]}
+
+
+def build_items() -> tuple:
+	'''Build every tile, keyed by id, and the problems found in config.json'''
+
+	config, errors = read_config()
+	settings       = read_settings()
+	items          = {}
+
+	def add(key: str, **item):
+		items[key] = item
+
+	if any(settings['media'].values()):
+		add('local', name='Local', section='watch', view='local')
+	if settings['moviedb']:
+		add('moviedb', name='MovieDB', section='watch', url=MOVIEDB_URL, color='#f5c518', logo='moviedb.svg')
+
+	for key, name, url, color in SERVICES:
+		if key in settings['services']:
+			add(key, name=name, section='watch', url=url, color=color, logo=logo(key))
+
+	steam = steam_command()
+	if steam and settings['steam']:
+		add('steam', name='Steam', section='games', argv=[*steam, 'steam://open/bigpicture'], color='#1b2838', logo=logo('steam'))
+		for appid, name in sorted(cached('steam', 10, steam_games).items(), key=lambda game: game[1].lower()):
+			add(f'steam-{appid}', name=name, section='games', argv=[*steam, f'steam://rungameid/{appid}'], art_path=steam_art(appid))
+
+	for game in config.get('local_games', []):
+		add(game['id'], name=game['name'], section='games', argv=game['argv'], art_path=custom_logo(game['id']) or Path(game.get('art', '')).expanduser())
+
+	if retroarch():
+		for console, (name, color, _, _) in CONSOLES.items():
+			if cached(f'roms-{console}', 30, lambda: has_roms(console)):
+				add(f'console-{console}', name=name, section='consoles', view='roms', color=color, logo=f'console-{console}.svg')
+
+	for section in ('watch', 'social'):
+		for site in config.get(section, []):
+			add(site['id'], name=site['name'], section=section, url=site['url'], color=site.get('color', '#8ab4ff'), count_url=site.get('count_url', ''), logo=logo(site['id']), art_path=custom_logo(site['id']))
+
+	for game in config.get('acid_games', []):
+		add(game['id'], name=game['name'], section='acid', url=game['url'], art=game.get('art', ''))
+
+	return items, errors
+
+
+def cached(name: str, seconds: int, make):
+	'''
+	Reuse a slow result for a few seconds
+
+	:param name: cache key
+	:param seconds: how long the result stays good
+	:param make: builds the result when it is missing or old
+	'''
+
+	hit = CACHE.get(name)
+
+	if not hit or hit[0] + seconds < time.monotonic():
+		hit = CACHE[name] = (time.monotonic(), make())
+
+	return hit[1]
+
+
+def custom_logo(key: str) -> Path:
+	'''
+	Find a logo for one of your own tiles in the private logos folder, or None
+
+	:param key: tile id
+	'''
+
+	return next(CUSTOM_LOGOS.glob(f'{key}.*'), None) if CUSTOM_LOGOS.is_dir() else None
+
+
+def device_status() -> dict:
+	'''Report the CPU temperature and whether the USB mic (and if it is recording), the remote and a game controller are plugged in'''
+
+	inputs = Path('/proc/bus/input/devices').read_text()
+	cards  = Path('/proc/asound/cards').read_text()
+	card   = re.search(r'^\s*(\d+) \[.*USB-Audio', cards, re.M)
+	live   = any('RUNNING' in status.read_text() for status in Path(f'/proc/asound/card{card.group(1)}').glob('pcm*c/sub*/status')) if card else False # Something is recording
+	temps  = []
+
+	for hwmon in Path('/sys/class/hwmon').iterdir():
+		try:
+			if (hwmon / 'name').read_text().strip() in ('coretemp', 'k10temp', 'zenpower', 'cpu_thermal'): # Intel, AMD, Raspberry Pi style
+				temps += [int(path.read_text()) / 1000 for path in hwmon.glob('temp*_input')]
+		except OSError:
+			pass
+
+	remote  = (read_settings()['device'] or {}).get('id')
+	devices = input_devices()
+	mouse   = any(device['id'] == remote for device in devices) if remote else any(device['pointer'] for device in devices) # Before setup any USB or Bluetooth pointer counts
+
+	return {'temp': max(temps, default=None), 'mic': bool(card), 'mic_live': live, 'mouse': mouse, 'pad': bool(re.search(r'^H: Handlers=.*\bjs\d+', inputs, re.M))}
+
+
+def detected() -> dict:
+	'''What is installed and found, for the Games and Local videos settings'''
+
+	settings = read_settings()
+	emulator = retroarch()
+	consoles = {}
+
+	if emulator:
+		for console, (name, _, kinds, _) in CONSOLES.items():
+			count = sum(1 for _, _, files in os.walk(folder('roms') / console) for file in files if Path(file).suffix.lower() in kinds)
+			if count:
+				consoles[name] = count
+
+	return {
+		'steam'     : bool(steam_command()),
+		'steam_games': len(cached('steam', 10, steam_games)) if steam_command() else 0,
+		'retroarch' : emulator[0] if emulator else '',
+		'cores'     : sum(1 for _, _, _, core in CONSOLES.values() if emulator and any((path / f'{core}_libretro.so').is_file() for path in emulator[2])),
+		'consoles'  : consoles,
+		'roms'      : str(folder('roms')),
+		'covers'    : str(folder('covers')),
+		'media'     : settings['media'],
+	}
+
+
+def fetch_json(url: str) -> dict:
+	'''
+	GET a JSON document
+
+	:param url: address to fetch
+	'''
+
+	request = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
+
+	with urllib.request.urlopen(request, timeout=8) as response:
+		return json.load(response)
+
+
+def flatpak_installed(app: str) -> bool:
+	'''
+	Check whether a Flatpak app is installed for this user or system wide
+
+	:param app: Flatpak app id
+	'''
+
+	return any((folder / app).is_dir() for folder in FLATPAK_APPS)
+
+
+def folder(key: str) -> Path:
+	'''
+	The ROMs or box art folder picked in Settings
+
+	:param key: roms or covers
+	'''
+
+	return Path(read_settings()[key] or DEFAULTS[key]).expanduser()
+
+
+def focused() -> tuple:
+	'''Return the class and PID of the focused window, or ('', 0)'''
+
+	try:
+		name, _, pid = FOCUS_FILE.read_text()[:300].partition('\n')
+		return name.lower(), int(pid or 0)
+	except (OSError, ValueError):
+		return '', 0
+
+
+def geocode(query: str, country: str = '') -> list:
+	'''
+	Look up a ZIP or postal code or a place name with Open-Meteo, the same service the forecast comes from
+
+	:param query: what was typed
+	:param country: two letter country of the TV's language, postal codes are searched there first since they repeat across countries
+	'''
+
+	url     = GEOCODE_URL.format(query=urllib.parse.quote(query))
+	results = []
+
+	if re.fullmatch(r'[A-Z]{2}', country) and re.search(r'\d', query):
+		results = fetch_json(url + f'&countryCode={country}').get('results') or []
+
+	results = results or fetch_json(url).get('results') or []
+
+	return [{'name': ', '.join(part for part in (place.get('name'), place.get('admin1'), place.get('country_code')) if part), 'lat': place['latitude'], 'lon': place['longitude'], 'timezone': place.get('timezone', '')} for place in results]
+
+
+def get_weather() -> dict:
+	'''Current weather from Open-Meteo for the saved location'''
+
+	settings = read_settings()
+	where    = settings['location']
+	data     = fetch_json(WEATHER_URL.format(lat=where['lat'], lon=where['lon'], unit='fahrenheit' if settings['units'] == 'f' else 'celsius'))
+	now      = data['current']
+
+	return {'temp': round(now['temperature_2m']), 'code': now['weather_code'], 'day': bool(now['is_day'])}
+
+
+async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, phone: bool = False):
+	'''
+	Answer a single HTTP request, then close the connection
+
+	:param phone: the request came in on the phone remote listener
+	'''
+
+	extra = ''
+
+	try:
+		head    = await asyncio.wait_for(reader.readuntil(b'\r\n\r\n'), 10)
+		lines   = head.decode('latin-1').split('\r\n')
+		method, target, _ = lines[0].split(' ', 2)
+		headers = {key.strip().lower(): value.strip() for key, _, value in (line.partition(':') for line in lines[1:] if line)}
+		length  = int(headers.get('content-length', 0))
+		if length > 8192:
+			raise ValueError('body too large')
+		body    = await asyncio.wait_for(reader.readexactly(length), 10)
+		path    = urllib.parse.urlsplit(target).path
+		status, ctype, data, *rest = await (route_phone if phone else route)(method, path, headers, body)
+		extra   = rest[0] if rest else ''
+	except Exception as e:
+		logging.warning(f'bad request: {e}')
+		status, ctype, data = 400, 'text/plain', b'bad request'
+
+	extra = extra or 'Cache-Control: no-store\r\n'
+	writer.write(f'HTTP/1.1 {status} X\r\nContent-Type: {ctype}\r\nContent-Length: {len(data)}\r\n{extra}{SECURITY}Connection: close\r\n\r\n'.encode() + data)
+
+	try:
+		await writer.drain()
+	finally:
+		writer.close()
+
+
+def has_roms(console: str) -> bool:
+	'''
+	Check whether a console's ROM folder holds at least one game
+
+	:param console: ROM folder name
+	'''
+
+	for _, _, files in os.walk(folder('roms') / console):
+		if any(Path(name).suffix.lower() in CONSOLES[console][2] for name in files):
+			return True
+
+	return False
+
+
+def has_video(folder: Path) -> bool:
+	'''
+	Check whether a folder holds any video file, at any depth
+
+	:param folder: folder to search
+	'''
+
+	for _, _, files in os.walk(folder):
+		if any(Path(name).suffix.lower() in VIDEO_EXT for name in files):
+			return True
+
+	return False
+
+
+def helper(message: dict) -> str:
+	'''
+	Ask the acidtv GNOME extension to press keys or type text, return an error or ''
+
+	:param message: {"keys": [...]} to press together or {"text": "..."} to type
+	'''
+
+	try:
+		with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+			sock.settimeout(2)
+			sock.connect(str(HELPER))
+			sock.sendall(json.dumps(message).encode() + b'\n')
+	except OSError:
+		return 'The ACID TV GNOME extension is not running, log out and back in'
+
+	return ''
+
+
+def input_devices() -> list:
+	'''List the connected USB and Bluetooth input devices, one entry per physical device (a remote shows up as several event nodes)'''
+
+	devices = {}
+
+	for block in Path('/proc/bus/input/devices').read_text().split('\n\n'):
+		ident = re.search(r'^I: Bus=(\w+) Vendor=(\w+) Product=(\w+)', block, re.M)
+		name  = re.search(r'^N: Name="(.*)"', block, re.M)
+		if ident and name and ident.group(1) in ('0003', '0005'): # USB, Bluetooth
+			key     = f'{ident.group(2)}:{ident.group(3)}'
+			pointer = bool(re.search(r'^H: Handlers=.*\bmouse\d+', block, re.M))
+			if key not in devices or len(name.group(1)) < len(devices[key]['name']): # The shortest node name is the device's own
+				devices[key] = {'id': key, 'name': name.group(1), 'pointer': pointer or devices.get(key, {}).get('pointer', False)}
+			devices[key]['pointer'] |= pointer
+
+	return sorted(devices.values(), key=lambda device: device['name'].lower())
+
+
+def kiosk_pids() -> list:
+	'''Find the PIDs of the kiosk Firefox running the acidtv profile'''
+
+	pids = []
+
+	for proc in Path('/proc').iterdir():
+		if proc.name.isdigit():
+			try:
+				args = (proc / 'cmdline').read_bytes().split(b'\0')
+			except OSError:
+				continue
+			if b'--kiosk' in args and any(b'acidtv-profile' in arg for arg in args):
+				pids.append(int(proc.name))
+
+	return pids
+
+
+def lan_address() -> str:
+	'''Find this PC's address on the home network for the phone remote link, skipping VPN and CGNAT ranges'''
+
+	try:
+		output = subprocess.run(['ip', '-4', '-o', 'addr', 'show', 'scope', 'global'], capture_output=True, text=True, timeout=5).stdout
+		for address in re.findall(r'inet (\d+\.\d+\.\d+\.\d+)/', output):
+			if any(ipaddress.ip_address(address) in network for network in LAN):
+				return address
+	except (OSError, subprocess.TimeoutExpired):
+		pass
+
+	return '127.0.0.1'
+
+
+async def launch(argv: list) -> str:
+	'''
+	Start a program in its own transient systemd user unit so it outlives acidtv, return an error or ''
+
+	:param argv: command and arguments to run
+	'''
+
+	program = shutil.which(argv[0])
+
+	if not program:
+		return f'{argv[0]} is not installed'
+
+	proc   = await asyncio.create_subprocess_exec('systemd-run', '--user', '--collect', '--quiet', '--', program, *argv[1:], stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+	_, err = await proc.communicate()
+
+	if proc.returncode:
+		logging.error(f'launch failed {argv}: {err.decode().strip()}')
+		return f'Could not start {Path(program).name}'
+
+	logging.info(f'launched {argv}')
+
+	return ''
+
+
+def launched_by_acidtv(pid: int) -> bool:
+	'''
+	Check whether a process or one of its parents was started by acidtv (flatpak apps leave the unit's cgroup, but keep their parent)
+
+	:param pid: process to check
+	'''
+
+	while pid > 1:
+		try:
+			if LAUNCHED.search(Path(f'/proc/{pid}/cgroup').read_text()):
+				return True
+			pid = int(Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[1])
+		except (OSError, ValueError, IndexError):
+			return False
+
+	return False
+
+
+def local_list(root: str, rel: str) -> dict:
+	'''
+	List the folders that hold videos and the video files in a folder on the media drive
+
+	:param root: movies, shows or unsorted
+	:param rel: folder path relative to that root
+	'''
+
+	folder = local_path(root, rel)
+
+	if not folder or not folder.is_dir():
+		return None
+
+	entries = []
+
+	for child in sorted(folder.iterdir(), key=sort_key):
+		if child.name.startswith('.'):
+			continue
+		path = str(child.relative_to(local_path(root, '')))
+		if child.is_dir() and has_video(child):
+			poster = child / 'poster.jpg'
+			entries.append({'type': 'dir', 'name': child.name, 'path': path, 'poster': f'/cover/{root}/{urllib.parse.quote(path + "/poster.jpg")}' if poster.is_file() else ''})
+		elif child.is_file() and child.suffix.lower() in VIDEO_EXT:
+			poster = child.with_name(child.stem + '-poster.jpg')
+			entries.append({'type': 'video', 'name': nice_name(child), 'path': path, 'poster': f'/cover/{root}/{urllib.parse.quote(str(Path(path).with_name(poster.name)))}' if poster.is_file() else ''})
+
+	return {'path': rel, 'entries': entries}
+
+
+def local_path(root: str, rel: str) -> Path:
+	'''
+	Resolve a path under one of the media roots, refusing anything that escapes it
+
+	:param root: movies, shows or unsorted
+	:param rel: path relative to that root
+	'''
+
+	media = read_settings()['media']
+
+	if not media.get(root):
+		return None
+
+	base   = Path(media[root]).expanduser().resolve()
+	target = (base / rel).resolve()
+
+	return target if target.is_relative_to(base) else None
+
+
+def logo(key: str) -> str:
+	'''
+	Find a tile's logo in web/logos, or '' to draw its name instead
+
+	:param key: tile id
+	'''
+
+	return next((path.name for path in (WEB / 'logos').glob(f'{key}.*')), '')
+
+
+async def main():
+	'''Serve the home screen on localhost only, and the phone remote on the network when it is turned on'''
+
+	server = await asyncio.start_server(handle, '127.0.0.1', PORT)
+	logging.info(f'listening on http://127.0.0.1:{PORT}')
+	await sync_phone()
+
+	async with server:
+		await server.serve_forever()
+
+
+def nice_name(path: Path) -> str:
+	'''
+	Turn a video file name into a readable title
+
+	:param path: video file
+	'''
+
+	name = path.stem if ' ' in path.stem else path.stem.replace('.', ' ').replace('_', ' ') # Scene names use dots for spaces
+
+	return ' '.join(name.split())
+
+
+def online() -> bool:
+	'''Check for internet access by opening a connection to a couple of public DNS servers'''
+
+	for address in (('1.1.1.1', 443), ('8.8.8.8', 443), ('1.1.1.1', 53)):
+		try:
+			socket.create_connection(address, timeout=3).close()
+			return True
+		except OSError:
+			pass
+
+	return False
+
+
+def phone_code() -> str:
+	'''The current 6 digit phone pairing code, a new one every 10 minutes'''
+
+	if PHONE['expires'] < time.monotonic():
+		PHONE['code']    = f'{secrets.randbelow(10 ** 6):06d}'
+		PHONE['expires'] = time.monotonic() + 600
+
+	return PHONE['code']
+
+
+def phone_paired(headers: dict) -> bool:
+	'''
+	Check the phone's cookie against the saved tokens
+
+	:param headers: request headers
+	'''
+
+	token = re.search(r'(?:^|;\s*)acidtv=([\w-]+)', headers.get('cookie', ''))
+
+	if not token:
+		return False
+
+	digest = hashlib.sha256(token.group(1).encode()).hexdigest()
+
+	return any(hmac.compare_digest(digest, saved) for saved in read_settings()['phone']['tokens'])
+
+
+async def press_back() -> str:
+	'''BACK from the phone: browser Back in the kiosk, close a game ACID TV started, close mpv saving the position'''
+
+	name, pid = focused()
+
+	if 'firefox' in name:
+		return helper({'keys': ['Alt_L', 'Left']})
+
+	if name == 'mpv':
+		return helper({'keys': ['q']}) # mpv.conf saves the position on quit
+
+	if pid > 1 and (name.startswith('steam_app_') or launched_by_acidtv(pid)):
+		try:
+			os.kill(pid, signal.SIGTERM) # Only works on this user's own processes
+		except OSError as e:
+			return f'Could not close it: {e.strerror}'
+
+	return ''
+
+
+def read_config() -> tuple:
+	'''Load config.json, return (config, problems), an empty config when it is missing'''
+
+	try:
+		stamp = CONFIG_FILE.stat().st_mtime
+	except OSError:
+		return {}, []
+
+	if CACHE.get('config', (None,))[0] == stamp:
+		return CACHE['config'][1]
+
+	errors = []
+
+	try:
+		config = json.loads(CONFIG_FILE.read_text())
+		if not isinstance(config, dict):
+			raise ValueError('it should be a JSON object, {...}')
+	except ValueError as e:
+		config = {}
+		errors.append(f'config.json has a mistake: {e}')
+
+	required = {'local_games': ('id', 'name', 'argv'), 'watch': ('id', 'name', 'url'), 'social': ('id', 'name', 'url'), 'acid_games': ('id', 'name', 'url')}
+
+	for section, keys in required.items():
+		good = []
+		for n, entry in enumerate(config.get(section) or []):
+			missing = [key for key in keys if not isinstance(entry, dict) or not entry.get(key)]
+			if missing or (section == 'local_games' and not isinstance(entry['argv'], list)):
+				errors.append(f'config.json: {section} entry {n + 1} needs {", ".join(missing) or "argv as a list"}')
+			else:
+				good.append(entry)
+		config[section] = good
+
+	CACHE['config'] = (stamp, (config, errors))
+
+	return config, errors
+
+
+def read_settings() -> dict:
+	'''Load settings.json on top of the defaults'''
+
+	try:
+		saved = json.loads(SETTINGS_FILE.read_text())
+		if not isinstance(saved, dict):
+			saved = {}
+	except (OSError, ValueError):
+		saved = {}
+
+	settings          = {**DEFAULTS, **{key: value for key, value in saved.items() if key in DEFAULTS}}
+	settings['phone'] = {**DEFAULTS['phone'], **(settings['phone'] if isinstance(settings['phone'], dict) else {})}
+	settings['media'] = {**DEFAULTS['media'], **(settings['media'] if isinstance(settings['media'], dict) else {})}
+
+	return settings
+
+
+def retroarch() -> tuple:
+	'''Find RetroArch, Flatpak first, as (label, command, cores folders), or None'''
+
+	for label, command, cores in RETROARCHES:
+		if (command[0] == 'flatpak' and flatpak_installed(command[2])) or (command[0] != 'flatpak' and shutil.which(command[0])):
+			return label, command, cores
+
+	return None
+
+
+def rom_list(console: str) -> list:
+	'''
+	List the games copied into a console's ROM folder, at any depth
+
+	:param console: ROM folder name (nes, snes, psx...)
+	'''
+
+	if console not in CONSOLES:
+		return None
+
+	base   = folder('roms') / console
+	covers = folder('covers') / console
+	games  = []
+
+	for folder, _, files in os.walk(base):
+		for name in files:
+			path = Path(folder) / name
+			if name.startswith('.') or path.suffix.lower() not in CONSOLES[console][2] or TRACK.search(path.stem) or 'bios' in path.relative_to(base).parts[:-1]: # Dot files are copies still in progress
+				continue
+			title = f'{path.parent.name} - {path.stem}' if DISC.fullmatch(path.stem) else path.stem # "cd 1" inside "final fantasy 7"
+			cover = f'/romcover/{console}/{urllib.parse.quote(title)}.png' if (covers / f'{title}.png').is_file() else ''
+			games.append({'name': title, 'path': str(path.relative_to(base)), 'cover': cover})
+
+	return sorted(games, key=lambda game: sort_key(Path(game['name'])))
+
+
+async def route(method: str, path: str, headers: dict, body: bytes) -> tuple:
+	'''
+	Handle a request on the home screen server and return (status, content type, body, extra headers)
+
+	:param method: HTTP method
+	:param path: request path
+	:param headers: lowercased request headers
+	:param body: request body
+	'''
+
+	ok = (200, 'application/json', b'{"ok": true}')
+
+	def fail(status: int, message: str) -> tuple:
+		return status, 'text/plain; charset=utf-8', message.encode()
+
+	if headers.get('host') not in HOSTS: # Block DNS rebinding
+		return fail(403, 'forbidden')
+
+	if method == 'GET':
+		target = (WEB / (path[1:] or 'index.html')).resolve()
+		if not path.startswith('/api/') and target.is_relative_to(WEB) and target.is_file() and '/.' not in path: # The home screen's own files
+			return await static(target, path, headers)
+
+		if path == '/api/items':
+			items, errors = await asyncio.to_thread(build_items)
+			settings      = read_settings()
+			tiles         = [{'id': key, 'name': item['name'], 'section': item['section'], 'url': item.get('url', ''), 'view': item.get('view', ''), 'color': item.get('color', ''), 'count': bool(item.get('count_url')), 'art': item.get('art') or (f'logos/{item["logo"]}' if item.get('logo') else '') or (f'/art/{key}' if item.get('art_path') and item['art_path'].is_file() else '')} for key, item in items.items()]
+			return 200, 'application/json', json.dumps({'items': tiles, 'errors': errors, 'search_url': read_config()[0].get('search_url') or 'https://www.google.com/search?q={q}', 'timezone': (settings['location'] or {}).get('timezone', ''), 'units': settings['units'], 'clock': settings['clock'], 'setup': settings['setup']}).encode()
+
+		if path.startswith('/cover/'): # Movie and show posters saved on the media drive
+			root, _, rel = urllib.parse.unquote(path[7:]).partition('/')
+			target       = local_path(root, rel)
+			try:
+				if target and target.name.endswith('poster.jpg') and target.is_file():
+					return 200, 'image/jpeg', await asyncio.to_thread(target.read_bytes), 'Cache-Control: max-age=86400\r\n'
+			except OSError:
+				pass
+			return fail(404, 'not found')
+
+		if path.startswith('/romcover/'): # Box art for the console games
+			console, _, name = urllib.parse.unquote(path[10:]).partition('/')
+			if console in CONSOLES and name.endswith('.png') and '/' not in name and not name.startswith('.'):
+				target = folder('covers') / console / name
+				if target.is_file():
+					return 200, 'image/png', await asyncio.to_thread(target.read_bytes), 'Cache-Control: max-age=86400\r\n'
+			return fail(404, 'not found')
+
+		if path.startswith('/art/'): # Steam and custom game art from outside web/
+			item = (await asyncio.to_thread(build_items))[0].get(path[5:])
+			if item and item.get('art_path') and item['art_path'].is_file():
+				return 200, mimetypes.guess_type(item['art_path'].name)[0] or 'application/octet-stream', await asyncio.to_thread(item['art_path'].read_bytes), 'Cache-Control: max-age=86400\r\n'
+			return fail(404, 'not found')
+
+		if path.startswith('/api/count/'): # People online on a chat site
+			item = (await asyncio.to_thread(build_items))[0].get(path[11:])
+			if not item or not item.get('count_url'):
+				return fail(404, 'not found')
+			try:
+				count = int((await asyncio.to_thread(fetch_json, item['count_url'])).get('count', 0))
+			except Exception as e:
+				logging.warning(f'count failed for {path[11:]}: {e}')
+				return fail(502, 'count unavailable')
+			return 200, 'application/json', json.dumps({'count': count}).encode()
+
+		if path == '/api/settings':
+			settings = read_settings()
+			catalog  = [{'id': key, 'name': name, 'color': color, 'art': f'logos/{logo(key)}' if logo(key) else '', 'on': key in settings['services']} for key, name, _, color in SERVICES]
+			phone    = {'enabled': settings['phone']['enabled'], 'paired': len(settings['phone']['tokens']), 'url': PHONE_URL or f'http://{PHONE_LISTEN if PHONE_LISTEN != "0.0.0.0" else lan_address()}:{PHONE_PORT}/', 'code': phone_code() if settings['phone']['enabled'] else ''}
+			public   = {key: value for key, value in settings.items() if key != 'phone'}
+			return 200, 'application/json', json.dumps({'settings': public, 'services': catalog, 'devices': input_devices(), 'phone': phone, 'detected': await asyncio.to_thread(detected)}).encode()
+
+		if path == '/api/devices':
+			return 200, 'application/json', json.dumps(await asyncio.to_thread(device_status)).encode()
+
+		if path == '/api/weather':
+			if not read_settings()['location']:
+				return fail(404, 'weather not set up')
+			settings = read_settings()
+			try:
+				return 200, 'application/json', json.dumps(await asyncio.to_thread(cached, f'weather-{settings["location"]["lat"]}-{settings["location"]["lon"]}-{settings["units"]}', WEATHER_TTL, get_weather)).encode()
+			except Exception as e:
+				logging.warning(f'weather failed: {e}')
+				return fail(502, 'weather unavailable')
+
+		if path == '/api/status':
+			return 200, 'application/json', json.dumps({'online': await asyncio.to_thread(cached, 'online', 20, online)}).encode()
+
+		if path == '/api/system':
+			return 200, 'application/json', json.dumps(await asyncio.to_thread(system_status)).encode()
+
+		return fail(404, 'not found')
+
+	if method != 'POST' or headers.get('origin') not in ORIGINS: # Block other websites posting here
+		return fail(403, 'forbidden')
+
+	data = json.loads(body or b'{}')
+
+	if not isinstance(data, dict):
+		return fail(400, 'bad request')
+
+	if path == '/api/launch':
+		item = (await asyncio.to_thread(build_items))[0].get(data.get('id'))
+		if not item or 'argv' not in item:
+			return fail(404, 'That tile is gone, reopen the screen')
+		error = await launch(list(item['argv']))
+		return fail(500, error) if error else ok
+
+	if path == '/api/local':
+		try:
+			listing = await asyncio.to_thread(local_list, str(data.get('root')), str(data.get('path', '')))
+		except OSError as e:
+			logging.warning(f'media drive error: {e}')
+			return fail(503, 'media drive not connected')
+		if listing is None:
+			return fail(404, 'not found')
+		return 200, 'application/json', json.dumps(listing).encode()
+
+	if path == '/api/roms':
+		games = await asyncio.to_thread(rom_list, str(data.get('console')))
+		if games is None:
+			return fail(404, 'not found')
+		return 200, 'application/json', json.dumps({'games': games}).encode()
+
+	if path == '/api/rom': # Start a console game fullscreen in RetroArch
+		console = str(data.get('console'))
+		if console not in CONSOLES:
+			return fail(404, 'not found')
+		emulator = retroarch()
+		if not emulator:
+			return fail(500, 'RetroArch is not installed, run install.sh again')
+		base   = (folder('roms') / console).resolve()
+		target = (base / str(data.get('path', ''))).resolve()
+		core   = next((path / f'{CONSOLES[console][3]}_libretro.so' for path in emulator[2] if (path / f'{CONSOLES[console][3]}_libretro.so').is_file()), None)
+		if not target.is_relative_to(base) or not target.is_file() or target.suffix.lower() not in CONSOLES[console][2]:
+			return fail(404, 'That game is gone, reopen the list')
+		if not core:
+			return fail(500, f'The {CONSOLES[console][3]} core is missing, run install.sh again or get it in RetroArch')
+		error = await launch([*emulator[1], '--fullscreen', '-L', str(core), str(target)])
+		return fail(500, error) if error else ok
+
+	if path == '/api/play':
+		root   = str(data.get('root'))
+		target = local_path(root, str(data.get('path', '')))
+		if not target or not target.is_file() or target.suffix.lower() not in VIDEO_EXT:
+			return fail(404, 'That video is gone, reopen the folder')
+		files = [target]
+		if root == 'shows': # Queue the rest of the season after the chosen episode
+			videos = sorted((f for f in target.parent.iterdir() if f.is_file() and f.suffix.lower() in VIDEO_EXT), key=sort_key)
+			files  = videos[videos.index(target):]
+		error = await launch(['mpv', '--', *map(str, files)])
+		return fail(500, error) if error else ok
+
+	if path == '/api/geocode':
+		query = str(data.get('query', '')).strip()[:80]
+		if len(query) < 2:
+			return fail(400, 'Type a ZIP code or a city')
+		try:
+			return 200, 'application/json', json.dumps({'places': await asyncio.to_thread(geocode, query, str(data.get('country', '')))}).encode()
+		except Exception as e:
+			logging.warning(f'geocode failed: {e}')
+			return fail(502, 'Could not reach the weather service')
+
+	if path == '/api/settings':
+		error = save_settings(data)
+		if error:
+			return fail(400, error)
+		CACHE.pop('steam', None)
+		await sync_phone()
+		return ok
+
+	if path == '/api/browse': # Folder picker for the media and ROM folders
+		return 200, 'application/json', json.dumps(await asyncio.to_thread(browse, str(data.get('path') or '~'))).encode()
+
+	if path == '/api/phone/forget': # Sign out every paired phone
+		save_settings({'phone_tokens': []})
+		return ok
+
+	if path == '/api/volume':
+		error = await asyncio.to_thread(set_volume, data)
+		return fail(500, error) if error else ok
+
+	if path == '/api/output':
+		if not re.fullmatch(r'\d+', str(data.get('id'))):
+			return fail(400, 'bad output')
+		result = await asyncio.to_thread(subprocess.run, ['wpctl', 'set-default', str(data['id'])], capture_output=True)
+		return fail(500, 'Could not switch the audio output') if result.returncode else ok
+
+	if path == '/api/power':
+		if data.get('action') not in ('poweroff', 'reboot'):
+			return fail(400, 'bad action')
+		await asyncio.create_subprocess_exec('systemctl', data['action'])
+		return ok
+
+	if path == '/api/update':
+		result = await asyncio.to_thread(subprocess.run, ['git', '-C', str(BASE), 'pull', '--ff-only'], capture_output=True, text=True, timeout=60)
+		if result.returncode:
+			return fail(500, f'Update failed: {(result.stderr or result.stdout).strip()[-300:]}')
+		if 'Already up to date' in result.stdout:
+			return 200, 'application/json', json.dumps({'message': 'ACID TV is already up to date'}).encode()
+		await asyncio.create_subprocess_exec('systemd-run', '--user', '--collect', '--quiet', '--on-active=2', shutil.which('systemctl') or '/usr/bin/systemctl', '--user', 'restart', 'acidtv') # Restart after this answer is sent
+		return 200, 'application/json', json.dumps({'message': 'Updated, restarting. Run install.sh again if the release notes say so'}).encode()
+
+	if path == '/api/desktop':
+		for pid in kiosk_pids():
+			os.kill(pid, signal.SIGTERM)
+		return ok
+
+	return fail(404, 'not found')
+
+
+async def route_phone(method: str, path: str, headers: dict, body: bytes) -> tuple:
+	'''
+	Handle a request on the phone remote listener
+
+	:param method: HTTP method
+	:param path: request path
+	:param headers: lowercased request headers
+	:param body: request body
+	'''
+
+	ok = (200, 'application/json', b'{"ok": true}')
+
+	def fail(status: int, message: str) -> tuple:
+		return status, 'text/plain; charset=utf-8', message.encode()
+
+	if not read_settings()['phone']['enabled']:
+		return fail(403, 'The phone remote is turned off in Settings')
+
+	if method == 'GET':
+		if path == '/':
+			return 200, 'text/html; charset=utf-8', (WEB / 'phone.html').read_bytes()
+		if path == '/icon.svg':
+			return 200, 'image/svg+xml', (WEB / 'img/icon.svg').read_bytes(), 'Cache-Control: max-age=86400\r\n'
+		if path == '/status':
+			return 200, 'application/json', json.dumps({'paired': phone_paired(headers)}).encode()
+		return fail(404, 'not found')
+
+	if method != 'POST' or headers.get('origin', f'http://{headers.get("host")}') != f'http://{headers.get("host")}': # Only the phone page itself
+		return fail(403, 'forbidden')
+
+	data = json.loads(body or b'{}')
+
+	if not isinstance(data, dict):
+		return fail(400, 'bad request')
+
+	if path == '/pair':
+		now           = time.monotonic()
+		PHONE['tries'] = [when for when in PHONE['tries'] if when > now - 60][-20:]
+		if len(PHONE['tries']) >= 10: # Slow down guessing the 6 digit code
+			return fail(429, 'Too many tries, wait a minute')
+		PHONE['tries'].append(now)
+		if not hmac.compare_digest(str(data.get('code', '')).strip(), phone_code()):
+			return fail(403, 'Wrong code, check the TV')
+		token = secrets.token_urlsafe(32)
+		save_settings({'phone_tokens': (read_settings()['phone']['tokens'] + [hashlib.sha256(token.encode()).hexdigest()])[-20:]})
+		PHONE['expires'] = 0 # A fresh code for the next phone
+		return 200, 'application/json', b'{"ok": true}', f'Set-Cookie: acidtv={token}; Max-Age=31536000; Path=/; HttpOnly; SameSite=Strict\r\nCache-Control: no-store\r\n'
+
+	if not phone_paired(headers):
+		return fail(401, 'Pair this phone first')
+
+	if path == '/key':
+		key = data.get('key')
+		if key in PHONE_KEYS:
+			error = helper({'keys': PHONE_KEYS[key]})
+		elif key == 'back':
+			error = await press_back()
+		elif key == 'home':
+			error = helper({'keys': ['Alt_L', 'Home']}) if 'firefox' in focused()[0] else '' # The kiosk's home page is ACID TV
+		elif key in ('volup', 'voldown', 'mute'):
+			error = await asyncio.to_thread(set_volume, {'step': 5 if key == 'volup' else -5} if key != 'mute' else {'mute': True})
+		else:
+			return fail(400, 'unknown key')
+		return fail(500, error) if error else ok
+
+	if path == '/text':
+		text = str(data.get('text', ''))[:500]
+		error = helper({'text': text}) if text else ''
+		if not error and data.get('enter'):
+			error = helper({'keys': ['Return']})
+		return fail(500, error) if error else ok
+
+	return fail(404, 'not found')
+
+
+def save_settings(data: dict) -> str:
+	'''
+	Check and save changes from the Settings screen, return an error or ''
+
+	:param data: only the settings being changed
+	'''
+
+	settings = read_settings()
+
+	for key, value in data.items():
+		if key == 'location':
+			if value is not None:
+				if not isinstance(value, dict) or not all(isinstance(value.get(part), (int, float)) for part in ('lat', 'lon')) or not TIMEZONE.fullmatch(str(value.get('timezone', 'UTC'))):
+					return 'bad location'
+				value = {'name': str(value.get('name', ''))[:120], 'lat': float(value['lat']), 'lon': float(value['lon']), 'timezone': str(value.get('timezone', ''))}
+		elif key == 'units' and value in ('f', 'c'):
+			pass
+		elif key == 'clock' and value in ('12', '24'):
+			pass
+		elif key == 'services' and isinstance(value, list):
+			value = [service[0] for service in SERVICES if service[0] in value]
+		elif key in ('moviedb', 'steam') and isinstance(value, bool):
+			pass
+		elif key in ('roms', 'covers') and isinstance(value, str):
+			if value and not Path(value).expanduser().is_dir():
+				return 'That folder does not exist'
+		elif key == 'media' and isinstance(value, dict):
+			for root, where in value.items():
+				if root not in DEFAULTS['media'] or not isinstance(where, str) or (where and not Path(where).expanduser().is_dir()):
+					return 'That folder does not exist'
+			value = {**settings['media'], **value}
+		elif key == 'setup' and isinstance(value, bool):
+			pass
+		elif key == 'remote':
+			if value is None: # Back to the defaults
+				settings['device'] = settings['buttons'] = None
+				continue
+			device  = value.get('device') or {} if isinstance(value, dict) else {}
+			buttons = {}
+			if not re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{4}', str(device.get('id'))):
+				return 'Pick a device'
+			for action in ACTIONS:
+				button = (value.get('buttons') or {}).get(action) or {}
+				if button.get('kind') == 'mouse' and button.get('code') in MOUSE_CODES:
+					buttons[action] = {'kind': 'mouse', 'code': button['code']}
+				elif button.get('kind') == 'key' and re.fullmatch(r'\w{1,30}', str(button.get('code'))):
+					buttons[action] = {'kind': 'key', 'code': button['code']}
+				else:
+					return f'That button can not be used for {action.upper()}'
+			back = buttons['back']
+			if back['kind'] == 'key' and back['code'] not in KEY_CODES:
+				return f'{back["code"]} can not be used as BACK, pick another button'
+			back['evdev'] = MOUSE_CODES[back['code']] if back['kind'] == 'mouse' else KEY_CODES[back['code']] # backkey.py watches for this code
+			settings['device']  = {'id': device['id'], 'name': str(device.get('name', ''))[:200]}
+			settings['buttons'] = buttons
+			continue
+		elif key == 'phone' and isinstance(value, bool):
+			settings['phone']['enabled'] = value
+			continue
+		elif key == 'phone_tokens' and isinstance(value, list):
+			settings['phone']['tokens'] = value
+			continue
+		else:
+			return f'bad setting: {key}'
+		settings[key] = value
+
+	temp = SETTINGS_FILE.with_suffix('.tmp')
+	temp.write_text(json.dumps(settings, indent='\t') + '\n')
+	temp.chmod(0o600)
+	temp.replace(SETTINGS_FILE)
+
+	return ''
+
+
+def set_volume(data: dict) -> str:
+	'''
+	Change the volume of the default audio output with WirePlumber, return an error or ''
+
+	:param data: {"level": 0-100}, {"step": +-N} or {"mute": true} to toggle mute
+	'''
+
+	if 'level' in data:
+		args = ['set-volume', '@DEFAULT_AUDIO_SINK@', f'{max(0, min(100, int(data["level"])))}%']
+	elif 'step' in data:
+		step = max(-25, min(25, int(data['step'])))
+		args = ['set-volume', '-l', '1.0', '@DEFAULT_AUDIO_SINK@', f'{abs(step)}%{"+" if step > 0 else "-"}']
+	else:
+		args = ['set-mute', '@DEFAULT_AUDIO_SINK@', 'toggle']
+
+	try:
+		result = subprocess.run(['wpctl', *args], capture_output=True, timeout=5)
+	except (OSError, subprocess.TimeoutExpired):
+		return 'Volume control needs PipeWire (wpctl)'
+
+	return 'Could not change the volume' if result.returncode else ''
+
+
+def sort_key(path: Path) -> tuple:
+	'''
+	Sort folders first, then episodes by season and episode number, then names in natural order
+
+	:param path: file or folder
+	'''
+
+	match   = EPISODE.search(path.name)
+	episode = (int(match.group(1)), int(match.group(2))) if match else (0, 0)
+	natural = [int(part) if part.isdigit() else part.lower() for part in re.split(r'(\d+)', path.name)]
+
+	return (path.is_file(), *episode, natural)
+
+
+async def static(target: Path, path: str, headers: dict) -> tuple:
+	'''
+	Serve a file from web/, letting the browser keep fonts, logos and data and check the rest for changes
+
+	:param target: file to send
+	:param path: request path
+	:param headers: request headers
+	'''
+
+	info  = target.stat()
+	etag  = f'"{int(info.st_mtime)}-{info.st_size}"'
+	cache = 'public, max-age=604800' if path[1:].startswith(CACHED) else 'no-cache'
+	extra = f'Cache-Control: {cache}\r\nETag: {etag}\r\n'
+	ctype = mimetypes.guess_type(target.name)[0] or 'application/octet-stream'
+
+	if headers.get('if-none-match') == etag:
+		return 304, ctype, b'', extra
+
+	return 200, ctype + '; charset=utf-8' if ctype.startswith('text/') or ctype.endswith(('javascript', 'json')) else ctype, await asyncio.to_thread(target.read_bytes), extra
+
+
+def steam_art(appid: str) -> Path:
+	'''
+	Find the landscape header art Steam cached for a game
+
+	:param appid: Steam app id
+	'''
+
+	folder = steam_dir() / 'appcache/librarycache' / appid
+
+	if (folder / 'header.jpg').is_file():
+		return folder / 'header.jpg'
+
+	return next(folder.glob('*/library_header.jpg'), folder / 'header.jpg')
+
+
+def steam_command() -> list:
+	'''How to run Steam here (native, then Flatpak), or [] when it is not installed'''
+
+	if shutil.which('steam'):
+		return ['steam']
+
+	if flatpak_installed('com.valvesoftware.Steam'):
+		return ['flatpak', 'run', 'com.valvesoftware.Steam']
+
+	return []
+
+
+def steam_dir() -> Path:
+	'''Find the Steam folder of whichever Steam is installed'''
+
+	return next((folder for folder in STEAM_DIRS if (folder / 'steamapps').is_dir()), STEAM_DIRS[0])
+
+
+def steam_games() -> dict:
+	'''Find fully installed Steam games in every Steam library folder, as {appid: name}'''
+
+	games   = {}
+	vdf     = steam_dir() / 'steamapps/libraryfolders.vdf'
+	folders = re.findall(r'"path"\s+"([^"]+)"', vdf.read_text(errors='replace')) if vdf.is_file() else [str(steam_dir())]
+
+	for folder in folders:
+		for path in Path(folder, 'steamapps').glob('appmanifest_*.acf'):
+			manifest = dict(re.findall(r'^\s*"(\w+)"\s+"([^"]*)"', path.read_text(errors='replace'), re.M))
+			if int(manifest.get('StateFlags', 0)) & 4 and not TOOLS.match(manifest.get('name', '')): # 4 = fully installed, still downloading games stay hidden
+				games[manifest['appid']] = manifest['name']
+
+	return games
+
+
+async def sync_phone():
+	'''Start or stop the phone remote listener to match the setting'''
+
+	enabled = read_settings()['phone']['enabled']
+
+	if enabled and not PHONE['server']:
+		try:
+			PHONE['server'] = await asyncio.start_server(lambda reader, writer: handle(reader, writer, phone=True), PHONE_LISTEN, PHONE_PORT)
+			logging.info(f'phone remote on {PHONE_LISTEN}:{PHONE_PORT}')
+		except OSError as e:
+			logging.error(f'phone remote could not listen on {PHONE_PORT}: {e}')
+	elif not enabled and PHONE['server']:
+		PHONE['server'].close()
+		PHONE['server'] = None
+		logging.info('phone remote off')
+
+
+def system_status() -> dict:
+	'''Volume, audio outputs and version for the Settings screen'''
+
+	status = {'volume': None, 'muted': False, 'outputs': [], 'output': None, 'version': ''}
+
+	try:
+		volume = subprocess.run(['wpctl', 'get-volume', '@DEFAULT_AUDIO_SINK@'], capture_output=True, text=True, timeout=5).stdout
+		match  = re.search(r'Volume: ([\d.]+)', volume)
+		if match:
+			status['volume'] = round(float(match.group(1)) * 100)
+			status['muted']  = 'MUTED' in volume
+		default = re.search(r'^id (\d+)', subprocess.run(['wpctl', 'inspect', '@DEFAULT_AUDIO_SINK@'], capture_output=True, text=True, timeout=5).stdout, re.M)
+		status['output'] = int(default.group(1)) if default else None
+		for node in json.loads(subprocess.run(['pw-dump'], capture_output=True, text=True, timeout=5).stdout or '[]'):
+			props = (node.get('info') or {}).get('props') or {}
+			if props.get('media.class') == 'Audio/Sink':
+				status['outputs'].append({'id': node['id'], 'name': props.get('node.description') or props.get('node.name', '')})
+	except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+		logging.warning(f'audio status failed: {e}')
+
+	try:
+		status['version'] = subprocess.run(['git', '-C', str(BASE), 'log', '-1', '--format=%h %cs'], capture_output=True, text=True, timeout=5).stdout.strip()
+	except (OSError, subprocess.TimeoutExpired):
+		pass
+
+	return status
+
+
+
+if __name__ == '__main__':
+	logging.basicConfig(level=logging.INFO, format='%(levelname)s %(message)s')
+	asyncio.run(main())

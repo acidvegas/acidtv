@@ -1,0 +1,28 @@
+[Unit]
+Description=ACID TV: the remote BACK button goes back in the kiosk and closes games
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/lib/acidtv/backkey.py "@HOME@/acidtv/settings.json"
+Restart=always
+RestartSec=5
+CapabilityBoundingSet=CAP_KILL CAP_DAC_READ_SEARCH
+AmbientCapabilities=
+NoNewPrivileges=yes
+DevicePolicy=closed
+DeviceAllow=char-input r
+DeviceAllow=/dev/uinput w
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

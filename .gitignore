@@ -1,0 +1,5 @@
+.env
+config.json
+settings.json
+/logos/
+__pycache__/
