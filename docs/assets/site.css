@@ -190,6 +190,9 @@ section { position: relative; }
 .remote-art .btn-shape.lit { fill: var(--violet); filter: drop-shadow(0 0 10px var(--violet)); }
 .remote-art .label { fill: #c8cde6; font: 700 11px 'Outfit', sans-serif; text-anchor: middle; pointer-events: none; }
 .remote-art .press { position: absolute; bottom: -10px; font: 700 14px 'Orbitron', sans-serif; letter-spacing: 3px; color: var(--cyan); }
+.remote-art { grid-template-columns: auto auto; gap: 40px; align-items: end; }
+.remote-art .press { left: 0; width: 50%; text-align: center; }
+.remote-art .phone-shot { width: min(210px, 40vw); border-radius: 30px; border: 8px solid #1d2133; box-shadow: 0 30px 60px rgba(0, 0, 0, 0.6), 0 0 40px rgba(139, 92, 255, 0.3); }
 .back-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .back-grid .card { padding: 22px; }
 .back-grid .card h3 { font-size: 18px; }
