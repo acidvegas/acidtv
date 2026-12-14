@@ -3,7 +3,7 @@
 <p align="center">A DIY smart TV home screen for a Linux PC hooked up to your TV.</p>
 
 <p align="center">
-	<a href="https://acidvegas.github.io/acidtv/">Website</a> &nbsp;•&nbsp; <a href="https://acidvegas.github.io/acidtv/demo/">Live demo</a> &nbsp;•&nbsp; <a href="https://acidvegas.github.io/acidtv/docs.html">Docs</a> &nbsp;•&nbsp; <a href="#install">Install</a> &nbsp;•&nbsp; <a href="#configuration">Configuration</a>
+	<a href="https://tv.acid.vegas/">Website</a> &nbsp;•&nbsp; <a href="https://tv.acid.vegas/demo/">Live demo</a> &nbsp;•&nbsp; <a href="https://tv.acid.vegas/docs.html">Docs</a> &nbsp;•&nbsp; <a href="#install">Install</a> &nbsp;•&nbsp; <a href="#configuration">Configuration</a>
 </p>
 
 <p align="center">
