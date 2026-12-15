@@ -29,6 +29,12 @@
 		<symbol id="i-drive" viewBox="0 0 24 24"><rect x="2.5" y="13" width="19" height="7" rx="2"/><path d="M5 13l2.4-7.2A1.5 1.5 0 0 1 8.8 4.8h6.4a1.5 1.5 0 0 1 1.4 1L19 13"/><path d="M6 16.5h5"/><path d="M17 16.5h.01" stroke-width="2.4"/></symbol>
 		<symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></symbol>
 		<symbol id="i-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M10 8.5v7l5.5-3.5z"/></symbol>
+		<symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></symbol>
+		<symbol id="i-prev" viewBox="0 0 24 24"><path d="M19 20L9 12l10-8z"/><path d="M5 19V5"/></symbol>
+		<symbol id="i-next" viewBox="0 0 24 24"><path d="M5 4l10 8-10 8z"/><path d="M19 5v14"/></symbol>
+		<symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></symbol>
+		<symbol id="i-resume" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+		<symbol id="i-stop" viewBox="0 0 24 24"><rect x="5.5" y="5.5" width="13" height="13" rx="1.5"/></symbol>
 		<symbol id="i-up" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol>
 		<symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
 		<symbol id="i-net" viewBox="0 0 24 24"><path d="M4 20v-3M9 20v-6M14 20v-9.5M19 20V4"/></symbol>
@@ -113,6 +119,28 @@
 			</div>
 		</section>
 
+		<section id="view-music" class="view hidden">
+			<div class="local-bar">
+				<button id="music-up" class="pill hidden" onclick="musicUp()"><svg class="icon"><use href="#i-up"/></svg>Up</button>
+				<div id="music-where"></div>
+			</div>
+			<div class="local-wrap">
+				<div id="music-list" class="local-grid"></div>
+				<div class="scroller">
+					<button onclick="scrollLocal(-1, 'music-list')"><svg class="icon"><use href="#i-up"/></svg></button>
+					<button onclick="scrollLocal(1, 'music-list')"><svg class="icon"><use href="#i-down"/></svg></button>
+				</div>
+			</div>
+			<div id="music-now" class="hidden">
+				<img id="music-cover" alt="">
+				<div id="music-info"><b id="music-title"></b><span id="music-artist"></span></div>
+				<button class="pill" onclick="musicControl('prev')" aria-label="Previous"><svg class="icon"><use href="#i-prev"/></svg></button>
+				<button class="pill" onclick="musicControl('pause')" aria-label="Pause"><svg class="icon" id="music-toggle"><use href="#i-pause"/></svg></button>
+				<button class="pill" onclick="musicControl('next')" aria-label="Next"><svg class="icon"><use href="#i-next"/></svg></button>
+				<button class="pill" onclick="musicControl('stop')" aria-label="Stop"><svg class="icon"><use href="#i-stop"/></svg></button>
+			</div>
+		</section>
+
 		<section id="view-roms" class="view hidden">
 			<div class="local-bar">
 				<div id="roms-where"></div>
@@ -138,9 +166,10 @@
 
 		<section id="view-search" class="view hidden">
 			<form id="search-form" onsubmit="search(event)">
-				<input id="query" type="text" placeholder="Search - press OK on the box to type" autocomplete="off" onfocus="typing(true)" onblur="typing(false)" onclick="oskOpen(this, () => document.getElementById('search-form').requestSubmit())">
+				<input id="query" type="text" placeholder="Search - press OK on the box to type" autocomplete="off" onfocus="typing(true)" onblur="typing(false)" oninput="searchLive()" onclick="oskOpen(this, searchPick)">
 				<button type="submit" class="go">Go</button>
 			</form>
+			<div id="search-results"></div>
 		</section>
 	</main>
 
@@ -174,6 +203,7 @@
 				</div>
 			</div>
 		</div>
+		<div id="saver-music" class="hidden"></div>
 		<div id="saver-fade"></div>
 	</div>
 </body>

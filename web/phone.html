@@ -33,6 +33,8 @@
 		.row button { padding: 14px 0; }
 		.type { display: flex; gap: 10px; width: min(90vw, 360px); }
 		.type button { padding: 0 18px; }
+		.touch { width: min(78vw, 320px); aspect-ratio: 1; border-radius: 28px; background: rgba(16, 19, 32, 0.9); border: 1px solid rgba(255, 255, 255, 0.1); touch-action: none; }
+		.row button.on { background: #8b5cff; }
 		#status { min-height: 20px; }
 	</style>
 </head>
@@ -48,6 +50,11 @@
 		<symbol id="i-voldown" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></symbol>
 		<symbol id="i-volup" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></symbol>
 		<symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></symbol>
+		<symbol id="i-playpause" viewBox="0 0 24 24"><path d="M4 5v14l9-7z"/><path d="M16 5v14M20 5v14"/></symbol>
+		<symbol id="i-rewind" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M10 15V9.5L8.5 10.5"/><circle cx="14.2" cy="12.2" r="2.8"/></symbol>
+		<symbol id="i-forward" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M8 15V9.5L6.5 10.5"/><circle cx="12.2" cy="12.2" r="2.8"/></symbol>
+		<symbol id="i-touch" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2.5"/><path d="M12 17v3M8 20h8"/></symbol>
+		<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></symbol>
 	</svg>
 	<img class="logo" src="/icon.svg" alt="">
 	<h1>ACID TV</h1>
@@ -59,6 +66,7 @@
 	</section>
 
 	<section id="remote" class="hidden" style="display:flex;flex-direction:column;align-items:center;gap:22px">
+		<div id="touch" class="touch hidden"></div>
 		<div class="pad">
 			<button class="up" onclick="key('up')" aria-label="Up"><svg><use href="#i-up"/></svg></button>
 			<button class="left" onclick="key('left')" aria-label="Left"><svg><use href="#i-left"/></svg></button>
@@ -71,12 +79,19 @@
 			<button onclick="key('home')" aria-label="Home"><svg><use href="#i-home"/></svg></button>
 			<button onclick="key('mute')" aria-label="Mute"><svg><use href="#i-mute"/></svg></button>
 			<button onclick="key('voldown')" aria-label="Volume down"><svg><use href="#i-voldown"/></svg></button>
-			<span></span>
+			<button onclick="key('playpause')" aria-label="Play or pause"><svg><use href="#i-playpause"/></svg></button>
 			<button onclick="key('volup')" aria-label="Volume up"><svg><use href="#i-volup"/></svg></button>
+			<button onclick="key('rewind')" aria-label="Back 10 seconds"><svg><use href="#i-rewind"/></svg></button>
+			<button id="touch-toggle" onclick="touchpad()" aria-label="Touchpad"><svg><use href="#i-touch"/></svg></button>
+			<button onclick="key('forward')" aria-label="Forward 10 seconds"><svg><use href="#i-forward"/></svg></button>
 		</div>
 		<form class="type" onsubmit="send(event)">
 			<input id="text" placeholder="Type on the TV" autocomplete="off">
 			<button aria-label="Send"><svg><use href="#i-send"/></svg></button>
+		</form>
+		<form class="type" onsubmit="openLink(event)">
+			<input id="link" inputmode="url" placeholder="Open a link on the TV" autocomplete="off" autocapitalize="off" spellcheck="false">
+			<button aria-label="Open link"><svg><use href="#i-link"/></svg></button>
 		</form>
 	</section>
 
@@ -84,6 +99,8 @@
 
 	<script>
 		const status = text => document.getElementById('status').textContent = text;
+		const touch  = {dx: 0, dy: 0, x: 0, y: 0, busy: false, start: 0, moved: 0, fingers: 0, scroll: 0}; // Touchpad movement waiting to be sent
+		const SPEED  = 2.5; // TV pixels per phone pixel
 
 		async function call(path, body) {
 			try {
@@ -104,9 +121,36 @@
 			call('/key', {key: name});
 		}
 
+		async function flush() { // One move at a time, more movement piles up meanwhile so a slow link never queues a backlog
+			const move = {dx: Math.round(touch.dx), dy: Math.round(touch.dy)};
+			if (touch.busy || (!move.dx && !move.dy))
+				return;
+			touch.dx  -= move.dx; // Keep the fraction left over for the next move
+			touch.dy  -= move.dy;
+			touch.busy = true;
+			await pointer(move);
+			touch.busy = false;
+			flush();
+		}
+
+		async function openLink(event) {
+			event.preventDefault();
+			const input = document.getElementById('link');
+			if (input.value.trim() && await call('/open', {url: input.value}))
+				input.value = '';
+		}
+
 		async function pair() {
 			if (await call('/pair', {code: document.getElementById('code').value}))
 				show(true);
+		}
+
+		async function pointer(body) {
+			try {
+				await fetch('/pointer', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+			} catch (e) {
+				status('Can not reach the TV');
+			}
 		}
 
 		async function send(event) {
@@ -121,6 +165,59 @@
 			document.getElementById('remote').classList.toggle('hidden', !paired);
 			document.body.classList.toggle('pairing', !paired);
 		}
+
+		function touchpad() { // Swap the d-pad for a touchpad that moves the TV's cursor
+			const off = document.getElementById('touch').classList.toggle('hidden');
+			document.querySelector('.pad').classList.toggle('hidden', !off);
+			document.getElementById('touch-toggle').classList.toggle('on', !off);
+		}
+
+		function where(event) { // Middle of the fingers on the touchpad
+			const points = [...event.touches];
+			return [points.reduce((sum, t) => sum + t.clientX, 0) / points.length, points.reduce((sum, t) => sum + t.clientY, 0) / points.length];
+		}
+
+		const surface = document.getElementById('touch');
+		surface.addEventListener('touchstart', event => {
+			event.preventDefault();
+			if (!touch.fingers) {
+				touch.start = Date.now();
+				touch.moved = 0;
+			}
+			touch.fingers = Math.max(touch.fingers, event.touches.length);
+			[touch.x, touch.y] = where(event); // A finger added or lifted must not make the cursor jump
+		}, {passive: false});
+		surface.addEventListener('touchmove', event => {
+			event.preventDefault();
+			const [x, y] = where(event);
+			const dx = x - touch.x, dy = y - touch.y;
+			[touch.x, touch.y] = [x, y];
+			touch.moved += Math.abs(dx) + Math.abs(dy);
+			if (event.touches.length > 1) { // Two fingers scroll, like a laptop touchpad
+				touch.scroll += dy;
+				while (Math.abs(touch.scroll) >= 30) {
+					pointer({scroll: touch.scroll < 0 ? 'down' : 'up'});
+					touch.scroll -= Math.sign(touch.scroll) * 30;
+				}
+				return;
+			}
+			touch.dx += dx * SPEED;
+			touch.dy += dy * SPEED;
+			flush();
+		}, {passive: false});
+		surface.addEventListener('touchend', event => {
+			event.preventDefault();
+			if (event.touches.length) {
+				[touch.x, touch.y] = where(event);
+				return;
+			}
+			if (touch.moved < 12 && Date.now() - touch.start < 350) { // A tap clicks, a two finger tap right clicks
+				if (navigator.vibrate)
+					navigator.vibrate(15);
+				pointer({click: touch.fingers > 1 ? 'right' : 'left'});
+			}
+			touch.fingers = touch.scroll = 0;
+		}, {passive: false});
 
 		fetch('/status').then(res => res.ok ? res.json() : Promise.reject(res)).then(data => show(data.paired)).catch(async res => status(res.text ? await res.text() : 'Can not reach the TV'));
 	</script>

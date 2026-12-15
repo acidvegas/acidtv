@@ -5,16 +5,18 @@ import Clutter from 'gi://Clutter';
 import Gio     from 'gi://Gio';
 import GLib    from 'gi://GLib';
 
+import * as Main   from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 const IDLE   = 30 * 1000 * 1000; // Microseconds the pointer sits still before the cursor hides, on every app and site
 const FOCUS  = GLib.build_filenamev([GLib.get_user_runtime_dir(), 'acidtv-focus']); // Read by backkey.py and acidtv.py to see what is in front
-const SOCKET = GLib.build_filenamev([GLib.get_user_runtime_dir(), 'acidtv.sock']);  // acidtv.py sends phone remote keys and text here
+const SOCKET = GLib.build_filenamev([GLib.get_user_runtime_dir(), 'acidtv.sock']);  // acidtv.py sends phone remote keys, text and touchpad moves here, backkey.py its prompts
 
 export default class AcidTVExtension extends Extension {
 	enable() {
 		this._signal   = global.display.connect('notify::focus-window', () => this._write());
 		this._keyboard = Clutter.get_default_backend().get_default_seat().create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+		this._pointer  = Clutter.get_default_backend().get_default_seat().create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE); // The phone touchpad
 		this._clients  = new Set(); // Open connections, kept so they are not garbage collected mid read
 		this._write();
 
@@ -59,7 +61,7 @@ export default class AcidTVExtension extends Extension {
 			connection.close(null);
 		GLib.unlink(SOCKET);
 		GLib.unlink(FOCUS);
-		this._signal = this._service = this._keyboard = this._clients = this._cursor = this._poll = null;
+		this._signal = this._service = this._keyboard = this._pointer = this._clients = this._cursor = this._poll = null;
 	}
 
 	_idle() { // Polled, since the idle monitor stops counting while a video keeps the screen awake
@@ -91,6 +93,23 @@ export default class AcidTVExtension extends Extension {
 				this._keyboard.notify_keyval(time(), key, Clutter.KeyState.PRESSED);
 				this._keyboard.notify_keyval(time(), key, Clutter.KeyState.RELEASED);
 			}
+		}
+		const now = GLib.get_monotonic_time();
+		if (Number.isFinite(message.dx) && Number.isFinite(message.dy))
+			this._pointer.notify_relative_motion(now, Math.max(-500, Math.min(500, message.dx)), Math.max(-500, Math.min(500, message.dy)));
+		if (message.click === 'left' || message.click === 'right') {
+			const button = message.click === 'left' ? Clutter.BUTTON_PRIMARY : Clutter.BUTTON_SECONDARY;
+			this._pointer.notify_button(now, button, Clutter.ButtonState.PRESSED);
+			this._pointer.notify_button(now, button, Clutter.ButtonState.RELEASED);
+		}
+		if (message.scroll === 'up' || message.scroll === 'down')
+			this._pointer.notify_discrete_scroll(now, message.scroll === 'up' ? Clutter.ScrollDirection.UP : Clutter.ScrollDirection.DOWN, Clutter.ScrollSource.WHEEL);
+		if (typeof message.osd === 'string') // A prompt over whatever is in front, even a fullscreen game
+			Main.osdWindowManager.showAll(Gio.ThemedIcon.new('application-exit-symbolic'), message.osd.slice(0, 100));
+		if (message.raise === 'firefox') { // A link sent from the phone opened in the kiosk, bring it in front of a game or the player
+			const win = global.get_window_actors().map(actor => actor.meta_window).find(win => (win.get_wm_class() ?? '').toLowerCase().includes('firefox'));
+			if (win)
+				Main.activateWindow(win);
 		}
 	}
 

@@ -9,9 +9,11 @@ import os
 import re
 import select
 import signal
+import socket
 import stat
 import struct
 import sys
+import time
 
 from pathlib import Path
 
@@ -29,6 +31,8 @@ KEY_Q       = 16
 UI_CREATE   = 0x5501
 UI_EVBIT    = 0x40045564
 UI_KEYBIT   = 0x40045565
+CONFIRM     = 3                           # Seconds a second BACK press has to quit a game
+PENDING     = {'pid': 0, 'until': 0.0}      # The game the last BACK press asked about
 DEVICE_ID   = re.compile(r'[0-9a-f]{4}:[0-9a-f]{4}')
 LAUNCHED    = re.compile(r'/app\.slice/run-[^/]+\.service$', re.M) # Transient units acidtv.py starts games and players in
 
@@ -106,7 +110,7 @@ def make_keyboard() -> int:
 
 def on_back(keyboard: int, uid: int, back: int):
 	'''
-	Browser Back in the kiosk, Escape in Steam Big Picture, close the game in front if ACID TV launched it, anywhere else leave the button alone
+	Browser Back in the kiosk, Escape in Steam Big Picture, close the game in front if ACID TV launched it after a second press, anywhere else leave the button alone
 
 	:param keyboard: uinput fd of the virtual keyboard
 	:param uid: the TV user
@@ -125,21 +129,49 @@ def on_back(keyboard: int, uid: int, back: int):
 		press(keyboard, KEY_ESC)
 		logging.info('steam back')
 	elif pid > 1 and owner(pid) == uid and (name.startswith('steam_app_') or launched_by_acidtv(pid)): # Never anything outside the TV user's own processes
+		if PENDING['pid'] != pid or time.monotonic() > PENDING['until']: # A stray press must not lose a game's progress
+			PENDING.update(pid=pid, until=time.monotonic() + CONFIRM)
+			notify(uid, 'Press BACK again to quit')
+			return
+		PENDING['pid'] = 0
 		os.kill(pid, signal.SIGTERM)
 		logging.info(f'closed {name} ({pid})')
 
 
+def notify(uid: int, text: str):
+	'''
+	Show a prompt over whatever is in front through the acidtv GNOME extension
+
+	:param uid: the TV user, only their own extension socket is trusted
+	:param text: prompt to show
+	'''
+
+	path = f'/run/user/{uid}/acidtv.sock'
+
+	try:
+		info = os.lstat(path)
+		if not stat.S_ISSOCK(info.st_mode) or info.st_uid != uid:
+			return
+		with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+			client.settimeout(2)
+			client.connect(path)
+			client.sendall(json.dumps({'osd': text}).encode() + b'\n')
+	except OSError as e:
+		logging.warning(f'cannot show the prompt: {e}')
+
+
 def on_menu(keyboard: int, uid: int):
 	'''
-	F1 opens the menu in Steam Big Picture, anywhere else leave the button alone
+	F1 opens the menu in Steam Big Picture and the track menu in mpv, anywhere else leave the button alone
 
 	:param keyboard: uinput fd of the virtual keyboard
 	:param uid: the TV user
 	'''
 
-	if focused(uid)[0] == 'steam':
+	name = focused(uid)[0]
+	if name in ('steam', 'mpv'):
 		press(keyboard, KEY_F1)
-		logging.info('steam menu')
+		logging.info(f'{name} menu')
 
 
 def owner(pid: int) -> int:

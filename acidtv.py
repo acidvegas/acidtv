@@ -59,6 +59,7 @@ ORIGINS       = {f'http://{host}' for host in HOSTS}
 RUNTIME       = Path(os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}')
 FOCUS_FILE    = RUNTIME / 'acidtv-focus' # Class and PID of the focused window, written by the acidtv GNOME extension
 HELPER        = RUNTIME / 'acidtv.sock'  # The acidtv GNOME extension types keys sent here
+MUSIC_SOCKET  = RUNTIME / 'acidtv-music.sock' # IPC of the mpv that plays music in the background
 STEAM_DIRS    = [HOME / '.local/share/Steam', HOME / '.steam/steam', HOME / '.var/app/com.valvesoftware.Steam/.local/share/Steam', HOME / 'snap/steam/common/.local/share/Steam']
 FLATPAK_APPS  = [HOME / '.local/share/flatpak/app', Path('/var/lib/flatpak/app')]
 CUSTOM_LOGOS  = BASE / 'logos' # Logos for your own config.json tiles, kept out of git
@@ -69,6 +70,8 @@ RETROARCHES   = [ # How RetroArch may be installed: label, command, cores folder
 TOOLS         = re.compile(r'(Proton|Steam Linux Runtime|Steamworks Common Redistributables)\b') # Steam installs these like games
 LAUNCHED      = re.compile(r'/app\.slice/run-[^/]+\.service$', re.M) # Transient units games and players are started in
 VIDEO_EXT     = {'.avi', '.flv', '.m4v', '.mkv', '.mov', '.mp4', '.mpeg', '.mpg', '.ts', '.webm', '.wmv'}
+MUSIC_EXT     = {'.aac', '.flac', '.m4a', '.mp3', '.ogg', '.opus', '.wav', '.wma'}
+MUSIC_COVERS  = ('cover.jpg', 'folder.jpg', 'front.jpg', 'cover.png', 'folder.png') # Album art saved next to the tracks
 CONSOLES      = { # ROM folder name: (tile name, brand color, game file types, RetroArch core)
 	'nes' : ('NES',            '#e60012', {'.nes', '.zip', '.7z'},                 'nestopia'),
 	'snes': ('Super Nintendo', '#e60012', {'.sfc', '.smc', '.zip', '.7z'},         'snes9x'),
@@ -108,6 +111,7 @@ DEFAULTS      = { # Settings before anything is changed on the Settings screen
 	'media'    : {root: ENV.get(f'MEDIA_{root.upper()}', '') for root in ('movies', 'shows', 'unsorted')}, # .env values from older versions still count
 	'roms'     : ENV.get('ROMS') or '~/Games/ROMs',
 	'covers'   : ENV.get('ROM_COVERS') or '~/Games/covers',
+	'music'    : ENV.get('MUSIC') or '',
 	'device'   : None,
 	'buttons'  : None,
 	'menu'     : None,
@@ -176,6 +180,8 @@ def build_items() -> tuple:
 
 	if any(settings['media'].values()):
 		add('local', name='Local', section='watch', view='local')
+	if settings['music']:
+		add('music', name='Music', section='watch', view='music')
 	if settings['moviedb']:
 		add('moviedb', name='MovieDB', section='watch', url=MOVIEDB_URL, color='#f5c518', logo='moviedb.svg')
 
@@ -283,6 +289,56 @@ def detected() -> dict:
 		'covers'    : str(folder('covers')),
 		'media'     : settings['media'],
 	}
+
+
+def diagnostics() -> dict:
+	'''Health of every part of ACID TV for the Settings screen: (name, "ok", "warn" or "bad", detail) and recent log warnings'''
+
+	settings = read_settings()
+	found    = detected()
+	checks   = []
+
+	def check(name: str, state: str, detail: str):
+		checks.append({'name': name, 'state': state, 'detail': detail})
+
+	def runs(*command) -> str:
+		try:
+			return subprocess.run(command, capture_output=True, text=True, timeout=5).stdout.strip()
+		except (OSError, subprocess.TimeoutExpired):
+			return ''
+
+	try:
+		with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+			sock.settimeout(2)
+			sock.connect(str(HELPER))
+		check('GNOME extension', 'ok', 'Running')
+	except OSError:
+		check('GNOME extension', 'bad', 'Not running: phone keys, the BACK prompt and cursor hiding are off. Log out and back in')
+
+	backkey = runs('systemctl', 'is-active', 'backkey')
+	check('Remote BACK and MENU', 'ok' if backkey == 'active' else 'bad', 'Running' if backkey == 'active' else f'Service is {backkey or "missing"}, run install.sh again')
+	kiosk, net = kiosk_pids(), online()
+	check('Home screen browser', 'ok' if kiosk else 'warn', 'Running' if kiosk else 'Not running')
+	check('Internet', 'ok' if net else 'bad', 'Connected' if net else 'Offline')
+	check('Phone remote', 'ok' if PHONE['server'] else 'warn', f'Listening on port {PHONE_PORT}' if PHONE['server'] else 'Turned off')
+	check('Steam', 'ok' if found['steam'] else 'warn', f'{found["steam_games"]} games' if found['steam'] else 'Not installed')
+	check('RetroArch', 'ok' if found['retroarch'] else 'warn', f'{found["retroarch"]}, {found["cores"]} of {len(CONSOLES)} cores, {sum(found["consoles"].values())} console games' if found['retroarch'] else 'Not installed')
+	check('Video player', 'ok' if shutil.which('mpv') else 'bad', 'mpv installed' if shutil.which('mpv') else 'mpv is not installed, run install.sh again')
+
+	folders = [(f'{label} folder', settings['media'].get(root)) for root, label in (('movies', 'Movies'), ('shows', 'Shows'), ('unsorted', 'Unsorted'))]
+	for name, path in [*folders, ('Music folder', settings['music']), ('ROMs folder', str(folder('roms')))]:
+		if not path:
+			continue
+		where = Path(path).expanduser()
+		try:
+			free = shutil.disk_usage(where).free / 1e9
+			check(name, 'ok' if free > 10 else 'warn', f'{where}, {free:.0f} GB free')
+		except OSError:
+			check(name, 'bad', f'{where} is not reachable, is the drive plugged in?')
+
+	logs = runs('journalctl', '--user', '-u', 'acidtv', '-p', 'warning', '-b', '-n', '12', '--no-pager', '-o', 'short-iso')
+
+	return {'checks': checks, 'logs': [line for line in logs.splitlines() if not line.startswith('-- ')]} # Skip journalctl's "-- No entries --"
 
 
 def fetch_json(url: str) -> dict:
@@ -473,6 +529,38 @@ def kiosk_pids() -> list:
 	return pids
 
 
+def kiosk_open(url: str) -> str:
+	'''
+	Open a link in the kiosk Firefox, in the tab it is showing so BACK returns, and bring it in front, return an error or ''
+
+	:param url: http or https link
+	'''
+
+	for pid in kiosk_pids():
+		try:
+			args    = Path(f'/proc/{pid}/cmdline').read_bytes().decode().split('\0')
+			profile = args[args.index('--profile') + 1]
+		except (OSError, ValueError, IndexError):
+			continue
+		if '/snap/' in profile: # The same Firefox the kiosk was started with, it hands the link to the running window
+			command = ['/snap/bin/firefox']
+		elif '/.var/app/org.mozilla.firefox/' in profile:
+			command = ['flatpak', 'run', 'org.mozilla.firefox']
+		else:
+			command = [shutil.which('firefox') or shutil.which('firefox-esr') or 'firefox']
+		try:
+			result = subprocess.run([*command, '--profile', profile, url], capture_output=True, timeout=15)
+		except (OSError, subprocess.TimeoutExpired):
+			return 'Could not reach the TV browser'
+		if result.returncode:
+			logging.warning(f'kiosk open failed: {result.stderr.decode().strip()[-300:]}')
+			return 'Could not reach the TV browser'
+		helper({'raise': 'firefox'})
+		return ''
+
+	return 'The TV browser is not open'
+
+
 def lan_address() -> str:
 	'''Find this PC's address on the home network for the phone remote link, skipping VPN and CGNAT ranges'''
 
@@ -596,6 +684,133 @@ async def main():
 
 	async with server:
 		await server.serve_forever()
+
+
+def media_key(action: str) -> str:
+	'''
+	Play/pause or skip back and forward 10 seconds in whatever is playing: the video player, the background music, or a video in the browser
+
+	:param action: playpause, rewind or forward
+	'''
+
+	if focused()[0] == 'mpv':
+		return helper({'keys': [{'playpause': 'space', 'rewind': 'Left', 'forward': 'Right'}[action]]})
+
+	if music_ipc('get_property', 'path'):
+		music_ipc(*{'playpause': ['cycle', 'pause'], 'rewind': ['seek', '-10'], 'forward': ['seek', '10']}[action])
+		return ''
+
+	return helper({'keys': [{'playpause': 'AudioPlay', 'rewind': 'Left', 'forward': 'Right'}[action]]}) # Firefox takes the media key through GNOME, sites seek on the arrows
+
+
+def music_cover(folder: Path) -> str:
+	'''
+	URL of the album art saved in a music folder, or ''
+
+	:param folder: folder under the music root
+	'''
+
+	base = music_path('')
+
+	for name in MUSIC_COVERS:
+		if (folder / name).is_file():
+			return f'/musiccover/{urllib.parse.quote(str((folder / name).relative_to(base)))}'
+
+	return ''
+
+
+def music_ipc(*command) -> object:
+	'''
+	Send a command to the background music player, return its data, or None when nothing is playing
+
+	:param command: mpv IPC command and arguments
+	'''
+
+	try:
+		with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+			sock.settimeout(2)
+			sock.connect(str(MUSIC_SOCKET))
+			sock.sendall(json.dumps({'command': list(command), 'request_id': 1}).encode() + b'\n')
+			with sock.makefile('rb') as reply:
+				for line in reply: # Skip the events mpv sends on the same socket
+					answer = json.loads(line)
+					if answer.get('request_id') == 1:
+						return answer.get('data') if answer.get('error') == 'success' else None
+	except (OSError, ValueError):
+		pass
+
+	return None
+
+
+def music_list(rel: str) -> dict:
+	'''
+	List the folders that hold music and the tracks in a folder of the music library
+
+	:param rel: folder path relative to the music root
+	'''
+
+	folder = music_path(rel)
+
+	if not folder or not folder.is_dir():
+		return None
+
+	base    = music_path('')
+	entries = []
+
+	for child in sorted(folder.iterdir(), key=sort_key):
+		if child.name.startswith('.'):
+			continue
+		path = str(child.relative_to(base))
+		if child.is_dir() and any(Path(name).suffix.lower() in MUSIC_EXT for _, _, files in os.walk(child) for name in files):
+			entries.append({'type': 'dir', 'name': child.name, 'path': path, 'poster': music_cover(child)})
+		elif child.is_file() and child.suffix.lower() in MUSIC_EXT:
+			entries.append({'type': 'track', 'name': nice_name(child), 'path': path, 'poster': ''})
+
+	return {'path': rel, 'entries': entries, 'cover': music_cover(folder)}
+
+
+def music_path(rel: str) -> Path:
+	'''
+	Resolve a path under the music folder, refusing anything that escapes it
+
+	:param rel: path relative to the music folder
+	'''
+
+	music = read_settings()['music']
+
+	if not music:
+		return None
+
+	base   = Path(music).expanduser().resolve()
+	target = (base / rel).resolve()
+
+	return target if target.is_relative_to(base) else None
+
+
+def music_status() -> dict:
+	'''What the background music player is playing, or {"playing": false}'''
+
+	path = music_ipc('get_property', 'path')
+
+	if not path:
+		return {'playing': False}
+
+	meta   = music_ipc('get_property', 'metadata') or {}
+	meta   = {key.lower(): value for key, value in meta.items()}
+	track  = Path(path)
+	base   = music_path('')
+	folder = track.parent if base and track.parent.is_relative_to(base) else None
+
+	return {
+		'playing'  : True,
+		'paused'   : bool(music_ipc('get_property', 'pause')),
+		'title'    : meta.get('title') or nice_name(track),
+		'artist'   : meta.get('artist') or meta.get('album_artist') or (track.parent.parent.name if folder else ''),
+		'album'    : meta.get('album') or (track.parent.name if folder else ''),
+		'cover'    : music_cover(folder) if folder else '',
+		'position' : music_ipc('get_property', 'time-pos') or 0,
+		'duration' : music_ipc('get_property', 'duration') or 0,
+	}
 
 
 def nice_name(path: Path) -> str:
@@ -800,6 +1015,12 @@ async def route(method: str, path: str, headers: dict, body: bytes) -> tuple:
 				pass
 			return fail(404, 'not found')
 
+		if path.startswith('/musiccover/'): # Album art saved in the music folder
+			target = music_path(urllib.parse.unquote(path[12:]))
+			if target and target.name in MUSIC_COVERS and target.is_file():
+				return 200, mimetypes.guess_type(target.name)[0], await asyncio.to_thread(target.read_bytes), 'Cache-Control: max-age=86400\r\n'
+			return fail(404, 'not found')
+
 		if path.startswith('/romcover/'): # Box art for the console games
 			console, _, name = urllib.parse.unquote(path[10:]).partition('/')
 			if console in CONSOLES and name.endswith('.png') and '/' not in name and not name.startswith('.'):
@@ -844,6 +1065,12 @@ async def route(method: str, path: str, headers: dict, body: bytes) -> tuple:
 			except Exception as e:
 				logging.warning(f'weather failed: {e}')
 				return fail(502, 'weather unavailable')
+
+		if path == '/api/diagnostics':
+			return 200, 'application/json', json.dumps(await asyncio.to_thread(diagnostics)).encode()
+
+		if path == '/api/music/status':
+			return 200, 'application/json', json.dumps(await asyncio.to_thread(music_status)).encode()
 
 		if path == '/api/status':
 			return 200, 'application/json', json.dumps({'online': await asyncio.to_thread(cached, 'online', 20, online)}).encode()
@@ -910,8 +1137,39 @@ async def route(method: str, path: str, headers: dict, body: bytes) -> tuple:
 		if root == 'shows': # Queue the rest of the season after the chosen episode
 			videos = sorted((f for f in target.parent.iterdir() if f.is_file() and f.suffix.lower() in VIDEO_EXT), key=sort_key)
 			files  = videos[videos.index(target):]
+		await asyncio.to_thread(music_ipc, 'set_property', 'pause', True) # Background music would play over the video
 		error = await launch(['mpv', '--', *map(str, files)])
 		return fail(500, error) if error else ok
+
+	if path == '/api/music':
+		try:
+			listing = await asyncio.to_thread(music_list, str(data.get('path', '')))
+		except OSError as e:
+			logging.warning(f'music folder error: {e}')
+			return fail(503, 'music folder not reachable')
+		if listing is None:
+			return fail(404, 'not found')
+		return 200, 'application/json', json.dumps(listing).encode()
+
+	if path == '/api/music/play': # The chosen track and the rest of its folder, in the background
+		target = music_path(str(data.get('path', '')))
+		if not target or not target.is_file() or target.suffix.lower() not in MUSIC_EXT:
+			return fail(404, 'That track is gone, reopen the folder')
+		tracks = sorted((f for f in target.parent.iterdir() if f.is_file() and f.suffix.lower() in MUSIC_EXT and not f.name.startswith('.')), key=sort_key)
+		await asyncio.to_thread(music_ipc, 'quit') # One player at a time
+		error = await launch(['mpv', '--no-video', '--force-window=no', '--no-resume-playback', '--save-position-on-quit=no', f'--input-ipc-server={MUSIC_SOCKET}', '--', *map(str, tracks[tracks.index(target):])])
+		return fail(500, error) if error else ok
+
+	if path == '/api/music/control':
+		action  = data.get('action')
+		command = {'pause': ['cycle', 'pause'], 'next': ['playlist-next', 'force'], 'prev': ['playlist-prev', 'force'], 'stop': ['quit'], 'back': ['seek', '-10'], 'forward': ['seek', '10']}.get(action)
+		if not command:
+			return fail(400, 'unknown action')
+		await asyncio.to_thread(music_ipc, *command)
+		return ok
+
+	if path == '/api/search':
+		return 200, 'application/json', json.dumps({'results': await asyncio.to_thread(search, str(data.get('q', ''))[:100])}).encode()
 
 	if path == '/api/geocode':
 		query = str(data.get('query', '')).strip()[:80]
@@ -1030,6 +1288,8 @@ async def route_phone(method: str, path: str, headers: dict, body: bytes) -> tup
 			error = await press_back()
 		elif key == 'home':
 			error = helper({'keys': ['Alt_L', 'Home']}) if 'firefox' in focused()[0] else '' # The kiosk's home page is ACID TV
+		elif key in ('playpause', 'rewind', 'forward'):
+			error = await asyncio.to_thread(media_key, key)
 		elif key in ('volup', 'voldown', 'mute'):
 			error = await asyncio.to_thread(set_volume, {'step': 10 if key == 'volup' else -10} if key != 'mute' else {'mute': True})
 			if not error: # Show the new level on the phone, so a press at the top or bottom still shows it worked
@@ -1037,6 +1297,28 @@ async def route_phone(method: str, path: str, headers: dict, body: bytes) -> tup
 				return 200, 'application/json', json.dumps({'ok': True, 'say': 'Muted' if audio['muted'] else f'Volume {audio["volume"]}%'}).encode()
 		else:
 			return fail(400, 'unknown key')
+		return fail(500, error) if error else ok
+
+	if path == '/open': # A link sent from the phone
+		url = str(data.get('url', '')).strip()[:2000]
+		if url and '://' not in url:
+			url = f'https://{url}'
+		if not re.fullmatch(r'https?://[^\s/$.?#][^\s]*', url):
+			return fail(400, 'That does not look like a link')
+		error = await asyncio.to_thread(kiosk_open, url)
+		return fail(500, error) if error else ok
+
+	if path == '/pointer': # The phone touchpad
+		message = {}
+		if isinstance(data.get('dx'), (int, float)) and isinstance(data.get('dy'), (int, float)):
+			message.update(dx=max(-500, min(500, float(data['dx']))), dy=max(-500, min(500, float(data['dy']))))
+		if data.get('click') in ('left', 'right'):
+			message['click'] = data['click']
+		if data.get('scroll') in ('up', 'down'):
+			message['scroll'] = data['scroll']
+		if not message:
+			return fail(400, 'bad pointer')
+		error = helper(message)
 		return fail(500, error) if error else ok
 
 	if path == '/text':
@@ -1072,7 +1354,7 @@ def save_settings(data: dict) -> str:
 			value = [service[0] for service in SERVICES if service[0] in value]
 		elif key in ('moviedb', 'steam') and isinstance(value, bool):
 			pass
-		elif key in ('roms', 'covers') and isinstance(value, str):
+		elif key in ('roms', 'covers', 'music') and isinstance(value, str):
 			if value and not Path(value).expanduser().is_dir():
 				return 'That folder does not exist'
 		elif key == 'media' and isinstance(value, dict):
@@ -1126,6 +1408,65 @@ def save_settings(data: dict) -> str:
 	temp.replace(SETTINGS_FILE)
 
 	return ''
+
+
+def search_index() -> list:
+	'''Everything the Search screen can find: tiles, console games, the top of each media folder and the music library'''
+
+	index     = []
+	items, _  = build_items()
+	settings  = read_settings()
+	sections  = {'watch': 'Stream', 'games': 'PC game', 'consoles': 'Console', 'acid': 'Arcade', 'social': 'Social'}
+
+	for key, item in items.items():
+		index.append({'kind': 'tile', 'id': key, 'name': item['name'], 'detail': sections.get(item['section'], '')})
+
+	if retroarch():
+		for console, (name, *_) in CONSOLES.items():
+			for game in rom_list(console) or []:
+				index.append({'kind': 'rom', 'console': console, 'path': game['path'], 'name': game['name'], 'detail': name})
+
+	for root, label in (('movies', 'Movie'), ('shows', 'Show'), ('unsorted', 'Video')):
+		base = local_path(root, '')
+		try:
+			for child in sorted(base.iterdir(), key=sort_key) if base and base.is_dir() else []: # Titles, not every episode file
+				if not child.name.startswith('.') and ((child.is_dir() and has_video(child)) or child.suffix.lower() in VIDEO_EXT):
+					index.append({'kind': 'video', 'root': root, 'path': child.name, 'dir': child.is_dir(), 'name': nice_name(child) if child.is_file() else child.name, 'detail': label})
+		except OSError as e:
+			logging.warning(f'search index skipped {root}: {e}')
+
+	base = music_path('') if settings['music'] else None
+	try:
+		for folder, dirs, files in os.walk(base) if base and base.is_dir() else []:
+			dirs.sort()
+			rel   = Path(folder).relative_to(base)
+			depth = len(rel.parts)
+			if depth in (1, 2) and any(Path(name).suffix.lower() in MUSIC_EXT for _, _, inner in os.walk(folder) for name in inner): # Artists and albums
+				index.append({'kind': 'music', 'path': str(rel), 'dir': True, 'name': rel.name, 'detail': 'Artist' if depth == 1 else 'Album'})
+			for name in sorted(files):
+				if Path(name).suffix.lower() in MUSIC_EXT and not name.startswith('.'):
+					index.append({'kind': 'music', 'path': str(rel / name), 'dir': False, 'name': nice_name(Path(name)), 'detail': 'Song'})
+	except OSError as e:
+		logging.warning(f'search index skipped music: {e}')
+
+	return index
+
+
+def search(query: str) -> list:
+	'''
+	Find things on the TV with a word starting with each word of the query, tiles first, then names that start with it
+
+	:param query: what was typed
+	'''
+
+	words = query.lower().split()
+
+	if not words:
+		return []
+
+	found = [entry for entry in cached('search', 300, search_index) if all(re.search(r'(?<![^\W_])' + re.escape(word), entry['name'].lower()) for word in words)]
+
+	return sorted(found, key=lambda entry: (entry['kind'] != 'tile', not entry['name'].lower().startswith(words[0])))[:40]
 
 
 def set_volume(data: dict) -> str:

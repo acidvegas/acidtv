@@ -8,6 +8,9 @@ let idleSince  = Date.now();
 let pad        = {}; // controller key -> time it may repeat
 let local      = {root: 'movies', path: ''};
 let localSeq   = 0; // Only the newest folder request may draw
+let music      = {path: '', seq: 0}; // Folder open on the Music screen
+let searchSeq  = 0; // Only the newest search may draw its results
+let searchWait = null;
 let roms       = {name: '', console: '', games: []};
 let flashes    = {}; // indicator id -> timer that ends its input glow
 let saver      = {name: 'ACID TV', face: false, glitch: {next: 0, until: 0, start: 0, kind: ''}, gen: 0, mode: '', font: ['Orbitron', '900'], scale: 1, slow: 0, x: 0, y: 0, dx: 1, dy: 1, color: 0, last: 0, rot: 0, flip: 0, history: [], trailUntil: 0, nextEffect: 0, graceUntil: 0};
@@ -672,7 +675,7 @@ const WEATHER_CODES  = { // WMO weather code: [description, icon, home screen ef
 };
 const REMOTE_ACTIONS  = ['up', 'down', 'left', 'right', 'ok', 'back'];
 const REMOTE_NAMES    = {up: 'UP', down: 'DOWN', left: 'LEFT', right: 'RIGHT', ok: 'OK', back: 'BACK', menu: 'MENU'};
-const SETTINGS_TABS   = [['location', 'Weather & clock'], ['streaming', 'Streaming'], ['games', 'Games'], ['local', 'Local videos'], ['remote', 'Remote'], ['phone', 'Phone remote'], ['system', 'System']];
+const SETTINGS_TABS   = [['location', 'Weather & clock'], ['streaming', 'Streaming'], ['games', 'Games'], ['local', 'Videos & music'], ['remote', 'Remote'], ['phone', 'Phone remote'], ['system', 'System'], ['diagnostics', 'Diagnostics']];
 const WIZARD_STEPS    = ['welcome', 'remote', 'location', 'streaming', 'done'];
 const OSK_ROWS        = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm,.-'];
 const EMPTY           = { // What an empty grid says
@@ -981,6 +984,32 @@ async function launch(id, name) {
 	await post('api/launch', {id: id});
 }
 
+function listFill(list, entries, open) { // Folder and file tiles for Local and Music
+	const posters = entries.some(entry => entry.poster); // Poster grid when this folder has covers, plain list otherwise
+	list.classList.toggle('posters', posters);
+	for (const entry of entries) {
+		const tile = document.createElement('button');
+		const name = document.createElement('span');
+		tile.className   = `tile ltile ${entry.type}`;
+		tile.innerHTML   = `<svg class="icon"><use href="#i-${entry.type === 'dir' ? 'folder' : 'play'}"/></svg>`;
+		if (posters) {
+			const cover = document.createElement(entry.poster ? 'img' : 'div');
+			cover.className = 'cover';
+			if (entry.poster) {
+				cover.src     = entry.poster;
+				cover.loading = 'lazy';
+			} else {
+				cover.innerHTML = tile.innerHTML;
+			}
+			tile.replaceChildren(cover);
+		}
+		name.textContent = entry.name;
+		tile.append(name);
+		tile.onclick = () => open(entry);
+		list.append(tile);
+	}
+}
+
 async function loadItems() {
 	let data;
 	try {
@@ -1010,10 +1039,10 @@ async function loadItems() {
 		tile.onclick   = () => openItem(item.id);
 		if (item.color)
 			tile.style.setProperty('--brand', item.color);
-		if (item.view === 'local') {
+		if (item.view === 'local' || item.view === 'music') {
 			const noart = document.createElement('div');
 			noart.className = 'noart';
-			noart.innerHTML = '<svg class="icon local-icon"><use href="#i-drive"/></svg>';
+			noart.innerHTML = `<svg class="icon local-icon"><use href="#i-${item.view === 'local' ? 'drive' : 'music'}"/></svg>`;
 			tile.style.setProperty('--brand', '#4facfe');
 			tile.append(noart);
 		} else if (item.color) {
@@ -1075,32 +1104,15 @@ async function localLoad() {
 		empty.textContent = res && res.status === 503 ? 'Media drive not connected. Plug it in and open Local again.' : 'Could not load this folder.';
 		return list.append(empty);
 	}
-	const data    = await res.json();
+	const data = await res.json();
 	if (seq !== localSeq)
 		return;
-	const posters = data.entries.some(entry => entry.poster); // Poster grid when this folder has covers, plain list otherwise
-	list.classList.toggle('posters', posters);
-	for (const entry of data.entries) {
-		const tile = document.createElement('button');
-		const name = document.createElement('span');
-		tile.className   = `tile ltile ${entry.type}`;
-		tile.innerHTML   = `<svg class="icon"><use href="#i-${entry.type === 'dir' ? 'folder' : 'play'}"/></svg>`;
-		if (posters) {
-			const cover = document.createElement(entry.poster ? 'img' : 'div');
-			cover.className = 'cover';
-			if (entry.poster) {
-				cover.src     = entry.poster;
-				cover.loading = 'lazy';
-			} else {
-				cover.innerHTML = tile.innerHTML;
-			}
-			tile.replaceChildren(cover);
-		}
-		name.textContent = entry.name;
-		tile.append(name);
-		tile.onclick = entry.type === 'dir' ? () => { local.path = entry.path; localLoad(); } : () => playLocal(entry);
-		list.append(tile);
-	}
+	listFill(list, data.entries, entry => {
+		if (entry.type !== 'dir')
+			return playLocal(entry);
+		local.path = entry.path;
+		localLoad();
+	});
 	if (!data.entries.length) {
 		const empty = document.createElement('div');
 		empty.className   = 'empty';
@@ -1126,6 +1138,74 @@ function make(tag, props = {}, ...children) { // Small DOM builder: text always 
 	const node = Object.assign(document.createElement(tag), props);
 	node.append(...children);
 	return node;
+}
+
+async function musicControl(action) {
+	sound('click');
+	await post('api/music/control', {action});
+	musicPoll();
+}
+
+async function musicLoad() {
+	const list = document.getElementById('music-list');
+	document.getElementById('music-up').classList.toggle('hidden', !music.path);
+	document.getElementById('music-where').textContent = music.path ? `Music / ${music.path.split('/').join(' / ')}` : 'Music';
+	const seq = ++music.seq;
+	list.replaceChildren();
+	list.scrollTop = 0;
+	let res;
+	try {
+		res = await fetch('api/music', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({path: music.path})});
+	} catch (e) {
+		res = null;
+	}
+	if (seq !== music.seq)
+		return;
+	const data = res && res.ok ? await res.json() : null;
+	if (seq !== music.seq)
+		return;
+	if (data)
+		listFill(list, data.entries, entry => {
+			if (entry.type !== 'dir')
+				return musicPlay(entry);
+			music.path = entry.path;
+			musicLoad();
+		});
+	if (!data || !data.entries.length)
+		list.append(make('div', {className: 'empty', textContent: !data ? (res && res.status === 503 ? 'Music folder not reachable. Check the drive and open Music again.' : 'Could not load this folder.') : 'No music in here.'}));
+}
+
+async function musicPlay(entry) {
+	sound('launch');
+	toast(`Playing ${entry.name}...`);
+	await post('api/music/play', {path: entry.path});
+	setTimeout(musicPoll, 800); // mpv needs a moment to open its control socket
+}
+
+async function musicPoll() { // Now playing, on the Music screen and the screensaver
+	if (document.getElementById('view-music').classList.contains('hidden') && document.getElementById('saver').classList.contains('hidden'))
+		return;
+	let now;
+	try {
+		now = await (await fetch('api/music/status')).json();
+	} catch (e) {
+		return;
+	}
+	document.getElementById('music-now').classList.toggle('hidden', !now.playing);
+	document.getElementById('saver-music').classList.toggle('hidden', !now.playing);
+	if (!now.playing)
+		return;
+	const by = [now.artist, now.album].filter(Boolean).join(' - ');
+	document.getElementById('music-cover').src         = now.cover;
+	document.getElementById('music-title').textContent  = now.title;
+	document.getElementById('music-artist').textContent = by;
+	document.querySelector('#music-toggle use').setAttribute('href', now.paused ? '#i-resume' : '#i-pause');
+	document.getElementById('saver-music').textContent  = `${now.paused ? 'Paused' : 'Now playing'}: ${now.title}${now.artist ? ` - ${now.artist}` : ''}`;
+}
+
+function musicUp() {
+	music.path = music.path.split('/').slice(0, -1).join('/');
+	musicLoad();
 }
 
 function onActivity() {
@@ -1209,6 +1289,8 @@ function padBack() {
 		hide('confirm');
 	else if (view === 'view-local' && local.path)
 		localUp();
+	else if (view === 'view-music' && music.path)
+		musicUp();
 	else if (view === 'view-roms')
 		show('arcade');
 	else if (view !== 'view-home')
@@ -1491,6 +1573,55 @@ async function search(event) {
 	location.href = searchUrl.replace('{q}', encodeURIComponent(query));
 }
 
+function searchLive() { // Results show up while typing, a short pause first so every key press is not a request
+	clearTimeout(searchWait);
+	searchWait = setTimeout(searchShow, 250);
+}
+
+function searchOpen(result) {
+	sound('launch');
+	if (result.kind === 'tile')
+		return openItem(result.id);
+	if (result.kind === 'rom') {
+		toast(`Starting ${result.name}...`);
+		return post('api/rom', {console: result.console, path: result.path});
+	}
+	if (result.kind === 'video' && !result.dir) {
+		toast(`Playing ${result.name}...`);
+		return post('api/play', {root: result.root, path: result.path});
+	}
+	if (result.kind === 'video') {
+		local = {root: result.root, path: result.path};
+		for (const name of ['movies', 'shows', 'unsorted'])
+			document.getElementById(`ltab-${name}`).classList.toggle('active', name === result.root);
+		return show('local');
+	}
+	if (!result.dir)
+		return musicPlay(result);
+	music.path = result.path;
+	show('music');
+}
+
+function searchPick() { // Done on the on-screen keyboard: move the highlight onto the results
+	const first = document.querySelector('#search-results .result');
+	if (first && document.querySelector('.pad-focus'))
+		focusPad(first);
+}
+
+async function searchShow() {
+	const query = document.getElementById('query').value.trim();
+	const list  = document.getElementById('search-results');
+	const seq   = ++searchSeq;
+	const data  = query ? await post('api/search', {q: query}) : null;
+	if (seq !== searchSeq)
+		return;
+	document.getElementById('view-search').classList.toggle('results', Boolean(query));
+	list.replaceChildren(...(query ? [
+		make('button', {className: 'result web', onclick: () => document.getElementById('search-form').requestSubmit()}, make('b', {textContent: `Search the web for "${query}"`})),
+		...(data ? data.results : []).map(result => make('button', {className: 'result', onclick: () => searchOpen(result)}, make('b', {textContent: result.name}), make('span', {textContent: result.detail}))),
+	] : []));
+}
+
 function setWeather(kind) {
 	const canvas = document.getElementById('fx');
 	const count  = {rain: 260, storm: 340, snow: 190}[kind] || 0;
@@ -1526,7 +1657,7 @@ async function settingsDraw() {
 	body.replaceChildren();
 	if (!settings)
 		return;
-	await (browsing ? settingsBrowse : {welcome: settingsWelcome, done: settingsDone, location: settingsLocation, streaming: settingsStreaming, games: settingsGames, local: settingsLocal, remote: settingsRemote, phone: settingsPhone, system: settingsSystem}[step || settingsTab])(body);
+	await (browsing ? settingsBrowse : {welcome: settingsWelcome, done: settingsDone, location: settingsLocation, streaming: settingsStreaming, games: settingsGames, local: settingsLocal, remote: settingsRemote, phone: settingsPhone, system: settingsSystem, diagnostics: settingsDiagnostics}[step || settingsTab])(body);
 	if (wizard >= 0 && step !== 'welcome' && step !== 'done' && !mapping)
 		body.append(make('div', {className: 'settings-row wizard-nav'}, make('button', {className: 'pill', textContent: 'Back', onclick: () => wizardGo(-1)}), make('button', {className: 'pill primary', textContent: 'Next', onclick: () => wizardGo(1)})));
 	const targets = [...body.querySelectorAll('button, input')];
@@ -1561,6 +1692,21 @@ function settingsBrowse(body) { // Folder picker: open folders with OK, then pic
 			...(data.parent ? [make('button', {className: 'pill', textContent: 'Up a folder', onclick: () => open(data.parent)})] : []),
 			...data.places.map((place, n) => make('button', {className: 'pill', textContent: n ? `Drive: ${place.split('/').pop()}` : 'Home folder', onclick: () => open(place)}))),
 		make('div', {className: 'settings-list'}, ...(data.folders.length ? data.folders.map(name => make('button', {className: 'pill', textContent: name, onclick: () => open(`${data.path}/${name}`)})) : [make('p', {className: 'settings-note', textContent: 'No folders in here.'})])));
+}
+
+async function settingsDiagnostics(body) {
+	body.append(make('h2', {textContent: 'Diagnostics'}), make('p', {className: 'settings-note', textContent: 'Checking...'}));
+	const data = await (await fetch('api/diagnostics').catch(() => null))?.json().catch(() => null);
+	if (!data) {
+		body.lastChild.textContent = 'ACID TV server is not responding';
+		return;
+	}
+	body.lastChild.remove();
+	body.append(
+		...data.checks.map(check => make('div', {className: 'settings-row'}, make('span', {className: `diag ${check.state}`}), make('span', {className: 'settings-label', textContent: check.name}), make('span', {className: 'settings-path', textContent: check.detail}))),
+		make('div', {className: 'settings-row'}, make('button', {className: 'pill', textContent: 'Check again', onclick: () => settingsDraw()})),
+		make('h2', {textContent: 'Recent warnings'}),
+		make('pre', {className: 'diag-log', textContent: data.logs.length ? data.logs.join('\n') : 'None since the PC started'}));
 }
 
 function settingsDone(body) {
@@ -1611,7 +1757,9 @@ function settingsLocal(body) {
 	body.append(
 		make('h2', {textContent: 'Local videos'}),
 		make('p', {className: 'settings-note', textContent: 'Pick the folders your movies and shows are in, on this PC or a USB drive. The Local tile shows up on the Stream screen once one is set.'}),
-		...[['movies', 'Movies'], ['shows', 'Shows'], ['unsorted', 'Unsorted']].map(([root, label]) => settingsFolder(label, media[root], path => settingsSave({media: {[root]: path}}, `${label} folder saved`), () => settingsSave({media: {[root]: ''}}))));
+		...[['movies', 'Movies'], ['shows', 'Shows'], ['unsorted', 'Unsorted']].map(([root, label]) => settingsFolder(label, media[root], path => settingsSave({media: {[root]: path}}, `${label} folder saved`), () => settingsSave({media: {[root]: ''}}))),
+		make('h2', {textContent: 'Music'}),
+		settingsFolder('Music', settings.settings.music, path => settingsSave({music: path}, 'Music folder saved'), () => settingsSave({music: ''})));
 }
 
 function settingsLocation(body) {
@@ -1779,6 +1927,10 @@ function show(view) {
 		loadItems();
 	if (view === 'local')
 		localLoad();
+	if (view === 'music') {
+		musicLoad();
+		musicPoll();
+	}
 }
 
 async function showCount(tile, id) {
@@ -2033,3 +2185,4 @@ setInterval(tick, 1000);
 setInterval(checkNet, 30000);
 setInterval(checkDevices, 2000);
 setInterval(checkWeather, 600000);
+setInterval(musicPoll, 3000);

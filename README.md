@@ -20,12 +20,15 @@ ACID TV turns a regular Linux desktop into a couch-friendly TV box. As soon as G
 - Rain, snow and storms fall across the home screen to match the current weather *(from [Open-Meteo](https://open-meteo.com/), no API key)*
 - Animated screensaver with a pile of canvas modes, glitch effects and ANSI art fonts
 - UI sounds and a soft animated background
+- Search finds tiles, Steam and console games, movies, shows and music as you type, or searches the web
 
 **Watch**
 
 - 18 streaming services with their logos, turned on and off in Settings *(Netflix, YouTube, Prime Video, Disney+, HBO Max, Hulu, Apple TV+, Paramount+, Peacock, Crunchyroll, Tubi, Pluto TV, The Roku Channel, Plex, Twitch, Sling TV, Fubo, Spotify)*, plus any site you add to `config.json`
 - [MovieDB](https://movies.supernets.org) tile with remote mode turned on, so movies and streaming links can be picked with the arrow keys
 - Local screen that browses your movie, show and unsorted folders with posters, and plays them fullscreen in mpv *(shows queue the rest of the season)*
+- In mpv the remote's OK pauses, left and right skip 10 seconds, up and down skip a minute, and MENU picks subtitles and audio tracks
+- Music screen that browses your music folder with album art and plays in the background, with now playing on the screensaver
 
 **Games**
 
@@ -39,14 +42,14 @@ ACID TV turns a regular Linux desktop into a couch-friendly TV box. As soon as G
 - Arrow keys or d-pad move a highlight between tiles, OK opens it, BACK goes back
 - BACK is browser Back inside the kiosk, closes the running game or emulator when one is in front, and stays a normal right click anywhere else
 - Most air mice work with no setup, any other remote can be mapped in Settings
-- Phone remote: pair a phone with a QR code and a code from the TV, and it becomes a d-pad, volume control and keyboard
+- Phone remote: pair a phone with a QR code and a code from the TV, and it becomes a d-pad, touchpad, volume and media control and keyboard, and can send a link to open on the TV
 - Game controller support *(d-pad and sticks move, A opens, B goes back)*
 - On-screen keyboard for typing with only a remote, and an optional voice typing button with [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
 
 **Set up on the TV**
 
 - A first run setup walks through the remote, your ZIP code for the weather and your streaming services
-- Settings for weather and clock *(°F or °C, 12 or 24 hour)*, streaming services and MovieDB, games *(shows what Steam and RetroArch it found, ROM folders)*, local video folders *(picked with the remote)*, the remote, the phone remote, volume, sound output, updates, restart and shut down
+- Settings for weather and clock *(°F or °C, 12 or 24 hour)*, streaming services and MovieDB, games *(shows what Steam and RetroArch it found, ROM folders)*, local video and music folders *(picked with the remote)*, the remote, the phone remote, volume, sound output, updates, restart and shut down, and a diagnostics page that checks every part
 - Clear messages on screen when something isn't installed or `config.json` has a mistake
 
 ## Requirements
@@ -108,9 +111,12 @@ Out of the box ACID TV expects a typical air mouse: the d-pad sends arrow keys, 
 What BACK does depends on what is in front:
 
 - **The kiosk** *(home screen, MovieDB, streaming sites)*: browser Back, or the previous screen on the home screen
-- **A game or emulator ACID TV started, or a Steam game**: closes it *(RetroArch saves on the way out)*
+- **A game or emulator ACID TV started, or a Steam game**: asks *Press BACK again to quit*, a second press within 3 seconds closes it *(RetroArch saves on the way out)*
+- **Steam Big Picture**: Escape, Steam's own back
 - **mpv**: closes the video and saves the position
 - **Anything else**: a normal right click
+
+A MENU button can be added in **Settings, Remote, Steam menu button**: it opens the menu in Steam Big Picture *(F1)* and the subtitle and audio track menu in mpv.
 
 To use a phone, turn on **Settings, Phone remote**, scan the QR code and type the pairing code from the TV. If the PC has a firewall, allow the phone port *(`sudo ufw allow 8081/tcp`)*.
 
