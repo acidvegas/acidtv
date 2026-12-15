@@ -84,6 +84,19 @@ systemctl --user restart acidtv
 sed "s#@HOME@#$HOME#" system/acidtv.desktop > ~/.config/autostart/acidtv.desktop
 sed "s#@HOME@#$HOME#" system/acidtv.desktop | grep -v '^X-GNOME-Autostart' > ~/.local/share/applications/acidtv.desktop # So it can be opened again from the app grid after Desktop
 
+echo 'Adding uBlock Origin to Firefox (needs sudo)...'
+sudo mkdir -p /etc/firefox/policies
+sudo python3 -I - /etc/firefox/policies/policies.json <<'EOF'
+import json, os, sys
+path = sys.argv[1]
+data = json.load(open(path)) if os.path.exists(path) else {}
+data.setdefault('policies', {}).setdefault('ExtensionSettings', {}).setdefault('uBlock0@raymondhill.net', { # Keep every other policy
+	'installation_mode': 'force_installed',
+	'install_url': 'https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi'
+})
+open(path, 'w').write(json.dumps(data, indent=2) + '\n')
+EOF
+
 echo 'Installing the mpv settings for local videos...'
 if [ -e ~/.config/mpv/mpv.conf ] || [ -e ~/.config/mpv/input.conf ]; then
 	echo '  ~/.config/mpv already has settings, leaving them alone (see system/mpv)'

@@ -98,6 +98,7 @@
 				<li>installs the packages ACID TV uses</li>
 				<li>asks whether to install RetroArch and download the seven console cores, and makes a ROM folder for each console in <code>~/Games/ROMs</code></li>
 				<li>installs the <code>acidtv</code> server as a user service, adds the kiosk to autostart and to the app grid</li>
+				<li>adds uBlock Origin to Firefox through <code>/etc/firefox/policies/policies.json</code>, for every profile on the PC</li>
 				<li>copies the mpv settings, unless you already have your own</li>
 				<li>installs the ACID TV GNOME extension, plus voice typing when whisper.cpp is there</li>
 				<li>asks whether to make the PC act like a TV: log in by itself, no lock screen, no sleep, no blank screen and no notification popups</li>
@@ -268,7 +269,7 @@ rm -r ~/.local/share/gnome-shell/extensions/acidtv@acidvegas ~/.local/share/gnom
 sudo systemctl disable --now backkey
 sudo rm /etc/systemd/system/backkey.service
 sudo rm -r /usr/local/lib/acidtv</code></pre>
-			<p>Then delete <code>~/acidtv</code> and, if you like, the kiosk profile <em>(<code>~/snap/firefox/common/acidtv-profile</code> for the Firefox snap, <code>~/.local/share/acidtv-profile</code> otherwise)</em>.</p>
+			<p>Then delete <code>~/acidtv</code> and, if you like, the kiosk profile <em>(<code>~/snap/firefox/common/acidtv-profile</code> for the Firefox snap, <code>~/.local/share/acidtv-profile</code> otherwise)</em>. To drop uBlock Origin, remove its entry from <code>/etc/firefox/policies/policies.json</code>.</p>
 		</article>
 	</main>
 

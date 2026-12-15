@@ -68,7 +68,7 @@ git clone https://github.com/acidvegas/acidtv ~/acidtv
 ~/acidtv/install.sh
 ```
 
-It installs the packages, asks whether to install RetroArch with its cores, sets up the server, the kiosk and the BACK button helper, and asks whether to make the PC act like a TV *(log in by itself, no lock screen, no sleep, no blanking, no notification popups)*. Add `--yes` to answer yes to everything.
+It installs the packages, asks whether to install RetroArch with its cores, sets up the server, the kiosk and the BACK button helper, adds uBlock Origin to Firefox, and asks whether to make the PC act like a TV *(log in by itself, no lock screen, no sleep, no blanking, no notification popups)*. Add `--yes` to answer yes to everything.
 
 Log out and back in, or restart. ACID TV opens fullscreen and walks you through a quick setup on the TV.
 
