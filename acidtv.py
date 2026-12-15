@@ -203,7 +203,10 @@ def build_items() -> tuple:
 	for game in config.get('acid_games', []):
 		add(game['id'], name=game['name'], section='acid', url=game['url'], art=game.get('art', ''))
 
-	return items, errors
+	first = {'local': 0, 'moviedb': 1} # Always lead the streaming row, the rest go A to Z
+	watch = sorted((key for key, item in items.items() if item['section'] == 'watch'), key=lambda key: (first.get(key, 2), items[key]['name'].lower()))
+
+	return {**{key: items[key] for key in watch}, **items}, errors
 
 
 def cached(name: str, seconds: int, make):
