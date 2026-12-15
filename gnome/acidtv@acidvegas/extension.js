@@ -7,6 +7,7 @@ import GLib    from 'gi://GLib';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
+const IDLE   = 30 * 1000 * 1000; // Microseconds the pointer sits still before the cursor hides, on every app and site
 const FOCUS  = GLib.build_filenamev([GLib.get_user_runtime_dir(), 'acidtv-focus']); // Read by backkey.py and acidtv.py to see what is in front
 const SOCKET = GLib.build_filenamev([GLib.get_user_runtime_dir(), 'acidtv.sock']);  // acidtv.py sends phone remote keys and text here
 
@@ -16,6 +17,14 @@ export default class AcidTVExtension extends Extension {
 		this._keyboard = Clutter.get_default_backend().get_default_seat().create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
 		this._clients  = new Set(); // Open connections, kept so they are not garbage collected mid read
 		this._write();
+
+		this._cursor = global.backend.get_cursor_tracker();
+		this._hidden = false;
+		this._moved  = GLib.get_monotonic_time();
+		this._poll   = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 500, () => {
+			this._idle();
+			return GLib.SOURCE_CONTINUE;
+		});
 
 		GLib.unlink(SOCKET);
 		this._service = new Gio.SocketService();
@@ -41,13 +50,30 @@ export default class AcidTVExtension extends Extension {
 
 	disable() {
 		global.display.disconnect(this._signal);
+		GLib.source_remove(this._poll);
+		if (this._hidden)
+			this._cursor.uninhibit_cursor_visibility();
 		this._service.stop();
 		this._service.close();
 		for (const connection of this._clients)
 			connection.close(null);
 		GLib.unlink(SOCKET);
 		GLib.unlink(FOCUS);
-		this._signal = this._service = this._keyboard = this._clients = null;
+		this._signal = this._service = this._keyboard = this._clients = this._cursor = this._poll = null;
+	}
+
+	_idle() { // Polled, since the idle monitor stops counting while a video keeps the screen awake
+		const [x, y] = global.get_pointer();
+		const now    = GLib.get_monotonic_time();
+		if (x !== this._x || y !== this._y) {
+			[this._x, this._y, this._moved] = [x, y, now];
+			if (this._hidden)
+				this._cursor.uninhibit_cursor_visibility();
+			this._hidden = false;
+		} else if (!this._hidden && now - this._moved > IDLE) {
+			this._cursor.inhibit_cursor_visibility();
+			this._hidden = true;
+		}
 	}
 
 	_handle(message) {

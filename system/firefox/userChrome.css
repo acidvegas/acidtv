@@ -1,10 +1,12 @@
 /* acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv) */
-/* userChrome.css - kiosk Firefox shows only a slim bar with big Home, Back and Reload buttons */
+/* userChrome.css - kiosk Firefox shows only a small centered bar with big Home, Back and Reload buttons, hidden until the pointer reaches the top */
 
 #titlebar, #TabsToolbar, #PersonalToolbar, #urlbar-container, #search-container, #sidebar-main, #nav-bar-overflow-button, #unified-extensions-button, #PanelUI-button, toolbarspring, .titlebar-spacer { display: none !important; }
 
-#navigator-toolbox { visibility: visible !important; margin-top: 0 !important; border: none !important; }
-#nav-bar { height: 76px !important; padding: 0 24px !important; background: #0b0d16 !important; border-bottom: 3px solid !important; border-image: linear-gradient(90deg, #00e0ff, #8b5cff 50%, #ff4d8d) 1 !important; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.6) !important; }
+/* The bar floats over the page, centered, and stays tucked above the screen until the pointer touches the top edge */
+#navigator-toolbox { visibility: visible !important; position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; z-index: 10 !important; margin-top: 0 !important; border: none !important; background: transparent !important; transform: translateY(calc(-100% + 8px)); opacity: 0; transition: transform 0.2s, opacity 0.2s; }
+#navigator-toolbox:hover { transform: none; opacity: 1; }
+#nav-bar { width: fit-content !important; margin: 0 auto !important; height: 76px !important; padding: 0 24px !important; background: #0b0d16 !important; border-bottom: 3px solid !important; border-image: linear-gradient(90deg, #00e0ff, #8b5cff 50%, #ff4d8d) 1 !important; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.6) !important; }
 #nav-bar-customization-target { gap: 18px !important; }
 
 #nav-bar toolbarbutton { --toolbarbutton-border-radius: 14px; flex-direction: row !important; min-height: 60px !important; padding: 0 28px !important; margin: 8px 0 !important; border: 1px solid rgba(255, 255, 255, 0.14) !important; border-radius: 14px !important; background: rgba(28, 33, 54, 0.9) !important; color: #f3f5ff !important; }
