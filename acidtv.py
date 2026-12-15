@@ -110,12 +110,13 @@ DEFAULTS      = { # Settings before anything is changed on the Settings screen
 	'covers'   : ENV.get('ROM_COVERS') or '~/Games/covers',
 	'device'   : None,
 	'buttons'  : None,
+	'menu'     : None,
 	'phone'    : {'enabled': False, 'tokens': []},
 	'setup'    : False,
 }
 ACTIONS       = ('up', 'down', 'left', 'right', 'ok', 'back') # Remote buttons the Settings screen maps
 MOUSE_CODES   = {0: 0x110, 1: 0x112, 2: 0x111, 3: 0x113, 4: 0x114} # Browser mouse button -> evdev BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, BTN_SIDE, BTN_EXTRA
-KEY_CODES     = { # Browser KeyboardEvent.code -> evdev key code, for keys a remote can use as BACK
+KEY_CODES     = { # Browser KeyboardEvent.code -> evdev key code, for keys a remote can use as BACK or MENU
 	'Escape': 1, 'Backspace': 14, 'Enter': 28, 'NumpadEnter': 96, 'Space': 57, 'Tab': 15, 'ContextMenu': 127, 'BrowserBack': 158, 'BrowserForward': 159, 'BrowserHome': 172,
 	'PageUp': 104, 'PageDown': 109, 'Home': 102, 'End': 107, 'Delete': 111, 'Insert': 110, 'ArrowUp': 103, 'ArrowDown': 108, 'ArrowLeft': 105, 'ArrowRight': 106,
 	'MediaPlayPause': 164, 'MediaStop': 166, 'MediaTrackNext': 163, 'MediaTrackPrevious': 165, 'AudioVolumeMute': 113, 'AudioVolumeDown': 114, 'AudioVolumeUp': 115,
@@ -1104,6 +1105,11 @@ def save_settings(data: dict) -> str:
 			settings['device']  = {'id': device['id'], 'name': str(device.get('name', ''))[:200]}
 			settings['buttons'] = buttons
 			continue
+		elif key == 'menu': # The remote's MENU button, backkey.py turns it into F1 while Steam is in front
+			if value is not None:
+				if not isinstance(value, dict) or not ((value.get('kind') == 'mouse' and value.get('code') in MOUSE_CODES) or (value.get('kind') == 'key' and value.get('code') in KEY_CODES)):
+					return 'That button can not be used as MENU, pick another button'
+				value = {'kind': value['kind'], 'code': value['code'], 'evdev': MOUSE_CODES[value['code']] if value['kind'] == 'mouse' else KEY_CODES[value['code']]}
 		elif key == 'phone' and isinstance(value, bool):
 			settings['phone']['enabled'] = value
 			continue

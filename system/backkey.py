@@ -21,6 +21,8 @@ SETUP       = struct.Struct('80sHHHHi256i') # struct uinput_user_dev: name, id, 
 EV_SYN      = 0x00
 EV_KEY      = 0x01
 BTN_RIGHT   = 0x111                         # BACK on a typical air mouse, used until the remote is set up
+KEY_ESC     = 1
+KEY_F1      = 59
 KEY_LEFTALT = 56
 KEY_LEFT    = 105
 KEY_Q       = 16
@@ -70,7 +72,7 @@ def launched_by_acidtv(pid: int) -> bool:
 
 def load(path: Path) -> tuple:
 	'''
-	Read the remote setup safely, return (device id or '', BACK key code)
+	Read the remote setup safely, return (device id or '', BACK key code, MENU key code or 0)
 
 	:param path: settings.json written by the Settings screen
 	'''
@@ -78,22 +80,23 @@ def load(path: Path) -> tuple:
 	try:
 		info = path.lstat()
 		if not stat.S_ISREG(info.st_mode) or info.st_size > 1_000_000:
-			return '', BTN_RIGHT
+			return '', BTN_RIGHT, 0
 		settings = json.loads(path.read_text())
 		device   = str((settings.get('device') or {}).get('id', ''))
 		back     = (settings.get('buttons') or {}).get('back') or {}
 		code     = back.get('evdev', BTN_RIGHT)
-		return (device if DEVICE_ID.fullmatch(device) else ''), (code if isinstance(code, int) and 0 < code < 0x300 else BTN_RIGHT)
+		menu     = (settings.get('menu') or {}).get('evdev', 0)
+		return (device if DEVICE_ID.fullmatch(device) else ''), (code if isinstance(code, int) and 0 < code < 0x300 else BTN_RIGHT), (menu if isinstance(menu, int) and 0 < menu < 0x300 else 0)
 	except (OSError, ValueError, AttributeError):
-		return '', BTN_RIGHT
+		return '', BTN_RIGHT, 0
 
 
 def make_keyboard() -> int:
-	'''Create a virtual keyboard that can press Alt+Left and Q, return its uinput fd'''
+	'''Create a virtual keyboard that can press Alt+Left, Q, Escape and F1, return its uinput fd'''
 
 	fd = os.open('/dev/uinput', os.O_WRONLY)
 	fcntl.ioctl(fd, UI_EVBIT, EV_KEY)
-	for key in (KEY_LEFTALT, KEY_LEFT, KEY_Q):
+	for key in (KEY_LEFTALT, KEY_LEFT, KEY_Q, KEY_ESC, KEY_F1):
 		fcntl.ioctl(fd, UI_KEYBIT, key)
 	os.write(fd, SETUP.pack(b'ACID TV back key', 0x06, 0, 0, 1, 0, *[0] * 256))
 	fcntl.ioctl(fd, UI_CREATE)
@@ -103,7 +106,7 @@ def make_keyboard() -> int:
 
 def on_back(keyboard: int, uid: int, back: int):
 	'''
-	Browser Back in the kiosk, close the game in front if ACID TV launched it, anywhere else leave the button alone
+	Browser Back in the kiosk, Escape in Steam Big Picture, close the game in front if ACID TV launched it, anywhere else leave the button alone
 
 	:param keyboard: uinput fd of the virtual keyboard
 	:param uid: the TV user
@@ -112,22 +115,31 @@ def on_back(keyboard: int, uid: int, back: int):
 
 	name, pid = focused(uid)
 
-	def press(*keys):
-		syn = EVENT.pack(0, 0, EV_SYN, 0, 0)
-		for key in keys:
-			os.write(keyboard, EVENT.pack(0, 0, EV_KEY, key, 1) + syn)
-		for key in reversed(keys):
-			os.write(keyboard, EVENT.pack(0, 0, EV_KEY, key, 0) + syn)
-
 	if 'firefox' in name:
-		press(KEY_LEFTALT, KEY_LEFT)
+		press(keyboard, KEY_LEFTALT, KEY_LEFT)
 		logging.info('back')
 	elif name == 'mpv':
 		if back != BTN_RIGHT: # mpv's input.conf already closes on a right click
-			press(KEY_Q)
+			press(keyboard, KEY_Q)
+	elif name == 'steam': # Big Picture, where Escape is Back. Games started from it are steam_app_ windows and still close below
+		press(keyboard, KEY_ESC)
+		logging.info('steam back')
 	elif pid > 1 and owner(pid) == uid and (name.startswith('steam_app_') or launched_by_acidtv(pid)): # Never anything outside the TV user's own processes
 		os.kill(pid, signal.SIGTERM)
 		logging.info(f'closed {name} ({pid})')
+
+
+def on_menu(keyboard: int, uid: int):
+	'''
+	F1 opens the menu in Steam Big Picture, anywhere else leave the button alone
+
+	:param keyboard: uinput fd of the virtual keyboard
+	:param uid: the TV user
+	'''
+
+	if focused(uid)[0] == 'steam':
+		press(keyboard, KEY_F1)
+		logging.info('steam menu')
 
 
 def owner(pid: int) -> int:
@@ -141,6 +153,21 @@ def owner(pid: int) -> int:
 		return os.stat(f'/proc/{pid}').st_uid
 	except OSError:
 		return -1
+
+
+def press(keyboard: int, *keys):
+	'''
+	Press keys together on the virtual keyboard and release them in reverse, like Alt+Left
+
+	:param keyboard: uinput fd of the virtual keyboard
+	:param keys: evdev key codes
+	'''
+
+	syn = EVENT.pack(0, 0, EV_SYN, 0, 0)
+	for key in keys:
+		os.write(keyboard, EVENT.pack(0, 0, EV_KEY, key, 1) + syn)
+	for key in reversed(keys):
+		os.write(keyboard, EVENT.pack(0, 0, EV_KEY, key, 0) + syn)
 
 
 def remote_nodes(device: str) -> list:
@@ -163,7 +190,7 @@ def remote_nodes(device: str) -> list:
 
 def main(path: Path):
 	'''
-	Watch the remote for BACK, picking up changes to the remote setup and the remote being plugged in or out
+	Watch the remote for BACK and MENU, picking up changes to the remote setup and the remote being plugged in or out
 
 	:param path: settings.json written by the Settings screen, its folder's owner is the TV user
 	'''
@@ -177,7 +204,7 @@ def main(path: Path):
 		except OSError:
 			stamp = None
 
-		device, back = load(path)
+		device, back, menu = load(path)
 		nodes        = remote_nodes(device)
 		fds          = []
 
@@ -187,7 +214,7 @@ def main(path: Path):
 			except OSError as e:
 				logging.warning(f'cannot open {node}: {e}')
 
-		logging.info(f'watching {len(fds)} input nodes for button {back}')
+		logging.info(f'watching {len(fds)} input nodes for BACK {back} and MENU {menu or "unset"}')
 
 		try:
 			while True:
@@ -206,6 +233,8 @@ def main(path: Path):
 						_, _, kind, code, value = EVENT.unpack_from(data, offset)
 						if kind == EV_KEY and code == back and value == 1:
 							on_back(keyboard, uid, back)
+						elif kind == EV_KEY and menu and code == menu and value == 1:
+							on_menu(keyboard, uid)
 		except OSError as e:
 			logging.warning(f'lost the remote: {e}')
 		finally:

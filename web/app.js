@@ -25,7 +25,7 @@ let browsing   = null; // Folder picker in Settings: {title, path, data, pick}
 let wizardShown = false; // The first run setup opens by itself once per page load
 let oskDone    = null; // What Done on the on-screen keyboard does
 let errorsShown = new Set(); // config.json problems already shown
-let mapping    = null; // Remote setup in progress: {device, step, buttons, ready}
+let mapping    = null; // Remote setup in progress: {device, actions, step, buttons, ready}
 let mappedAt   = 0; // When the last remote setup finished, so its BACK press does not also go back
 let padPointer = null; // Pointer position when the highlight last moved, so air mouse jitter does not clear it
 
@@ -671,7 +671,7 @@ const WEATHER_CODES  = { // WMO weather code: [description, icon, home screen ef
 	95: ['Thunderstorm', 'storm', 'storm'], 96: ['Thunderstorm, hail', 'storm', 'storm'], 99: ['Thunderstorm, hail', 'storm', 'storm'],
 };
 const REMOTE_ACTIONS  = ['up', 'down', 'left', 'right', 'ok', 'back'];
-const REMOTE_NAMES    = {up: 'UP', down: 'DOWN', left: 'LEFT', right: 'RIGHT', ok: 'OK', back: 'BACK'};
+const REMOTE_NAMES    = {up: 'UP', down: 'DOWN', left: 'LEFT', right: 'RIGHT', ok: 'OK', back: 'BACK', menu: 'MENU'};
 const SETTINGS_TABS   = [['location', 'Weather & clock'], ['streaming', 'Streaming'], ['games', 'Games'], ['local', 'Local videos'], ['remote', 'Remote'], ['phone', 'Phone remote'], ['system', 'System']];
 const WIZARD_STEPS    = ['welcome', 'remote', 'location', 'streaming', 'done'];
 const OSK_ROWS        = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm,.-'];
@@ -1321,13 +1321,15 @@ function remoteCapture(event) {
 	event.stopImmediatePropagation();
 	onActivity();
 	sound('click');
-	mapping.buttons[REMOTE_ACTIONS[mapping.step++]] = event.type === 'keydown' ? {kind: 'key', code: event.code} : {kind: 'mouse', code: event.button};
+	mapping.buttons[mapping.actions[mapping.step++]] = event.type === 'keydown' ? {kind: 'key', code: event.code} : {kind: 'mouse', code: event.button};
 	mapping.ready = Date.now() + 300;
-	if (mapping.step < REMOTE_ACTIONS.length)
+	if (mapping.step < mapping.actions.length)
 		return settingsDraw();
 	const done = mapping;
 	mapping    = null;
 	mappedAt   = Date.now();
+	if (done.buttons.menu)
+		return settingsSave({menu: done.buttons.menu}, 'Menu button saved');
 	settingsSave({remote: {device: {id: done.device.id, name: done.device.name}, buttons: done.buttons}}, 'Remote saved');
 }
 
@@ -1680,17 +1682,24 @@ function settingsRemote(body) {
 	const current = settings.settings.device;
 	body.append(make('h2', {textContent: 'Remote'}));
 	if (mapping) {
-		body.append(make('div', {className: 'remote-prompt'}, make('span', {textContent: `${mapping.device.name}: press this button on the remote`}), make('b', {textContent: REMOTE_NAMES[REMOTE_ACTIONS[mapping.step]]})));
+		body.append(make('div', {className: 'remote-prompt'}, make('span', {textContent: `${mapping.device.name}: press this button on the remote`}), make('b', {textContent: REMOTE_NAMES[mapping.actions[mapping.step]]})));
 		return;
 	}
 	body.append(
 		make('p', {className: 'settings-note', textContent: current ? `Set up for ${current.name}. Pick a device to set it up again.` : 'A typical air mouse works already: arrows move, left click is OK, right click is BACK. If yours is different, pick it and press each button it asks for.'}),
 		make('div', {className: 'settings-list'}, ...settings.devices.map(device => make('button', {className: current && current.id === device.id ? 'pill active' : 'pill', textContent: device.name, onclick: () => {
-			mapping = {device, step: 0, buttons: {}, ready: Date.now() + 500};
+			mapping = {device, actions: REMOTE_ACTIONS, step: 0, buttons: {}, ready: Date.now() + 500};
 			settingsDraw();
 		}}))));
 	if (current)
 		body.append(make('div', {className: 'settings-row'}, make('button', {className: 'pill', textContent: 'Back to the air mouse defaults', onclick: () => settingsSave({remote: null}, 'Remote reset')})));
+	const menu = settings.settings.menu; // Opens the menu in Steam Big Picture
+	body.append(make('div', {className: 'settings-row'}, make('span', {className: 'settings-label', textContent: 'Steam menu button'}),
+		make('button', {className: menu ? 'pill active' : 'pill', textContent: menu ? 'Set again' : 'Set', onclick: () => {
+			mapping = {device: current || {name: 'Remote'}, actions: ['menu'], step: 0, buttons: {}, ready: Date.now() + 500};
+			settingsDraw();
+		}}),
+		...(menu ? [make('button', {className: 'pill', textContent: 'Clear', onclick: () => settingsSave({menu: null}, 'Menu button cleared')})] : [])));
 }
 
 async function settingsSave(change, message) {
