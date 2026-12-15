@@ -745,9 +745,9 @@ def rom_list(console: str) -> list:
 	covers = folder('covers') / console
 	games  = []
 
-	for folder, _, files in os.walk(base):
+	for parent, _, files in os.walk(base):
 		for name in files:
-			path = Path(folder) / name
+			path = Path(parent) / name
 			if name.startswith('.') or path.suffix.lower() not in CONSOLES[console][2] or TRACK.search(path.stem) or 'bios' in path.relative_to(base).parts[:-1]: # Dot files are copies still in progress
 				continue
 			title = f'{path.parent.name} - {path.stem}' if DISC.fullmatch(path.stem) else path.stem # "cd 1" inside "final fantasy 7"
