@@ -30,6 +30,7 @@ mkdir -p "$PROFILE/chrome"
 cp "$DIR/firefox/user.js" "$PROFILE/user.js"
 echo "user_pref(\"browser.startup.homepage\", \"$URL\");" >> "$PROFILE/user.js"
 cp "$DIR/firefox/userChrome.css" "$PROFILE/chrome/userChrome.css"
+rm -f "$PROFILE/sessionstore.jsonlz4" "$PROFILE"/sessionstore-backups/* # Start on one tab, the tab bar is hidden so restored tabs would pile up unseen
 
 for i in $(seq 30); do
 	curl -s -o /dev/null -m 2 "$URL" && break
