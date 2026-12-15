@@ -1030,7 +1030,10 @@ async def route_phone(method: str, path: str, headers: dict, body: bytes) -> tup
 		elif key == 'home':
 			error = helper({'keys': ['Alt_L', 'Home']}) if 'firefox' in focused()[0] else '' # The kiosk's home page is ACID TV
 		elif key in ('volup', 'voldown', 'mute'):
-			error = await asyncio.to_thread(set_volume, {'step': 5 if key == 'volup' else -5} if key != 'mute' else {'mute': True})
+			error = await asyncio.to_thread(set_volume, {'step': 10 if key == 'volup' else -10} if key != 'mute' else {'mute': True})
+			if not error: # Show the new level on the phone, so a press at the top or bottom still shows it worked
+				audio = await asyncio.to_thread(system_status)
+				return 200, 'application/json', json.dumps({'ok': True, 'say': 'Muted' if audio['muted'] else f'Volume {audio["volume"]}%'}).encode()
 		else:
 			return fail(400, 'unknown key')
 		return fail(500, error) if error else ok
