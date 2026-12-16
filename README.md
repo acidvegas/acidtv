@@ -111,7 +111,7 @@ Out of the box ACID TV expects a typical air mouse: the d-pad sends arrow keys, 
 What BACK does depends on what is in front:
 
 - **The kiosk** *(home screen, MovieDB, streaming sites)*: browser Back, or the previous screen on the home screen
-- **A game or emulator ACID TV started, or a Steam game**: asks *Press BACK again to quit*, a second press within 3 seconds closes it *(RetroArch saves on the way out)*
+- **A game or emulator ACID TV started, or a Steam game**: asks *Hold BACK or press it again to quit*, holding it for 1.5 seconds or a second press within 3 seconds closes it *(RetroArch saves on the way out)*
 - **Steam Big Picture**: Escape, Steam's own back
 - **mpv**: closes the video and saves the position
 - **Anything else**: a normal right click

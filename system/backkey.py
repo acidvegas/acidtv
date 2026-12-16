@@ -33,6 +33,7 @@ UI_CREATE   = 0x5501
 UI_EVBIT    = 0x40045564
 UI_KEYBIT   = 0x40045565
 CONFIRM     = 3                           # Seconds a second BACK press has to quit a game
+HOLD        = 1.5                         # Seconds BACK has to be held to quit a game without a second press
 PENDING     = {'pid': 0, 'until': 0.0}      # The game the last BACK press asked about
 DEVICE_ID   = re.compile(r'[0-9a-f]{4}:[0-9a-f]{4}')
 LAUNCHED    = re.compile(r'/app\.slice/run-[^/]+\.service$', re.M) # Transient units acidtv.py starts games and players in
@@ -111,7 +112,7 @@ def make_keyboard() -> int:
 
 def on_back(keyboard: int, uid: int, back: int):
 	'''
-	Browser Back in the kiosk, Escape in Steam Big Picture, close the game in front if ACID TV launched it after a second press, anywhere else leave the button alone
+	Browser Back in the kiosk, Escape in Steam Big Picture, close the game in front if ACID TV launched it after a second press or a hold, anywhere else leave the button alone
 
 	:param keyboard: uinput fd of the virtual keyboard
 	:param uid: the TV user
@@ -126,13 +127,13 @@ def on_back(keyboard: int, uid: int, back: int):
 	elif name == 'mpv':
 		if back != BTN_RIGHT: # mpv's input.conf already closes on a right click
 			press(keyboard, KEY_Q)
-	elif name == 'steam': # Big Picture, where Escape is Back. Games started from it are steam_app_ windows and still close below
+	elif name == 'steam': # Big Picture, where Escape is Back. Games started from it are steam_app_ windows, or steam_proton outside its library, and still close below
 		press(keyboard, KEY_ESC)
 		logging.info('steam back')
-	elif pid > 1 and owner(pid) == uid and (name.startswith('steam_app_') or launched_by_acidtv(pid)): # Never anything outside the TV user's own processes
+	elif pid > 1 and owner(pid) == uid and (name.startswith(('steam_app_', 'steam_proton')) or launched_by_acidtv(pid)): # Never anything outside the TV user's own processes
 		if PENDING['pid'] != pid or time.monotonic() > PENDING['until']: # A stray press must not lose a game's progress
 			PENDING.update(pid=pid, until=time.monotonic() + CONFIRM)
-			notify(uid, {'osd': 'Press BACK again to quit'})
+			notify(uid, {'osd': 'Hold BACK or press it again to quit'})
 			return
 		PENDING['pid'] = 0
 		os.kill(pid, signal.SIGTERM)
@@ -249,9 +250,16 @@ def main(path: Path):
 
 		logging.info(f'watching {len(fds)} input nodes for BACK {back} and MENU {menu or "unset"}')
 
+		held = 0.0 # When a BACK press that asked about a game has been held long enough to quit it, 0 when BACK is up
+
 		try:
 			while True:
-				ready, _, _ = select.select(fds, [], [], 5)
+				ready, _, _ = select.select(fds, [], [], max(0, held - time.monotonic()) if held else 5)
+				if held and time.monotonic() >= held:
+					held = 0.0
+					if focused(uid)[1] == PENDING['pid']: # Still the same game in front
+						on_back(keyboard, uid, back)
+					continue
 				if not ready: # Every few seconds look for a new setup or a replugged remote
 					try:
 						changed = path.stat().st_mtime != stamp
@@ -266,6 +274,9 @@ def main(path: Path):
 						_, _, kind, code, value = EVENT.unpack_from(data, offset)
 						if kind == EV_KEY and code == back and value == 1:
 							on_back(keyboard, uid, back)
+							held = time.monotonic() + HOLD if PENDING['pid'] else 0.0
+						elif kind == EV_KEY and code == back and value == 0:
+							held = 0.0
 						elif kind == EV_KEY and menu and code == menu and value == 1:
 							on_menu(keyboard, uid)
 						elif kind == EV_KEY and code == KEY_HOME and value == 1:

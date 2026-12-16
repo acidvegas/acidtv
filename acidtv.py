@@ -876,7 +876,7 @@ async def press_back() -> str:
 	if name == 'mpv':
 		return helper({'keys': ['q']}) # mpv.conf saves the position on quit
 
-	if pid > 1 and (name.startswith('steam_app_') or launched_by_acidtv(pid)):
+	if pid > 1 and (name.startswith(('steam_app_', 'steam_proton')) or launched_by_acidtv(pid)):
 		try:
 			os.kill(pid, signal.SIGTERM) # Only works on this user's own processes
 		except OSError as e:
