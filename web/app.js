@@ -1622,6 +1622,15 @@ async function searchShow() {
 	] : []));
 }
 
+function searchStart() { // The bar on the home screen: open an empty search screen ready to type
+	const input = document.getElementById('query');
+	input.value = '';
+	searchShow();
+	show('search');
+	input.focus();
+	input.click();
+}
+
 function setWeather(kind) {
 	const canvas = document.getElementById('fx');
 	const count  = {rain: 260, storm: 340, snow: 190}[kind] || 0;

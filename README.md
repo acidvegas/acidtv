@@ -16,7 +16,7 @@ ACID TV turns a regular Linux desktop into a couch-friendly TV box. As soon as G
 
 **Home screen**
 
-- Big tiles for streaming, games, chat, search and the desktop, with a clock, the weather and device indicators on top *(network, CPU temperature, mic, remote and controller)*
+- Big tiles for streaming, games, chat and the desktop, with a search bar above them and a clock, the weather and device indicators on top *(network, CPU temperature, mic, remote and controller)*
 - Rain, snow and storms fall across the home screen to match the current weather *(from [Open-Meteo](https://open-meteo.com/), no API key)*
 - Animated screensaver with a pile of canvas modes, glitch effects and ANSI art fonts
 - UI sounds and a soft animated background

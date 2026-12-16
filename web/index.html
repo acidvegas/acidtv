@@ -77,12 +77,14 @@
 	</header>
 
 	<main>
-		<section id="view-home" class="view row">
-			<button class="tile big t-stream" onclick="show('watch')"><svg class="icon"><use href="#i-stream"/></svg><span class="label">Stream</span></button>
-			<button class="tile big t-arcade" onclick="show('arcade')"><svg class="icon"><use href="#i-arcade"/></svg><span class="label">Games</span></button>
-			<button class="tile big t-social" onclick="show('social')"><svg class="icon"><use href="#i-social"/></svg><span class="label">Yaps</span></button>
-			<button class="tile big t-search" onclick="show('search')"><svg class="icon"><use href="#i-search"/></svg><span class="label">Search</span></button>
-			<button class="tile big t-desktop" onclick="desktop()"><svg class="icon"><use href="#i-desktop"/></svg><span class="label">Desktop</span></button>
+		<section id="view-home" class="view">
+			<button id="home-search" class="t-search" onclick="searchStart()"><svg class="icon"><use href="#i-search"/></svg>Search</button>
+			<div class="row">
+				<button class="tile big t-stream" onclick="show('watch')"><svg class="icon"><use href="#i-stream"/></svg><span class="label">Stream</span></button>
+				<button class="tile big t-arcade" onclick="show('arcade')"><svg class="icon"><use href="#i-arcade"/></svg><span class="label">Games</span></button>
+				<button class="tile big t-social" onclick="show('social')"><svg class="icon"><use href="#i-social"/></svg><span class="label">Yaps</span></button>
+				<button class="tile big t-desktop" onclick="desktop()"><svg class="icon"><use href="#i-desktop"/></svg><span class="label">Desktop</span></button>
+			</div>
 		</section>
 
 		<section id="view-arcade" class="view hidden">
