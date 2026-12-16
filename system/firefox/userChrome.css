@@ -3,17 +3,21 @@
 
 #titlebar, #TabsToolbar, #PersonalToolbar, #urlbar-container, #search-container, #sidebar-main, #nav-bar-overflow-button, #unified-extensions-button, #PanelUI-button, toolbarspring, .titlebar-spacer { display: none !important; }
 
-/* The bar floats over the page, centered, and stays tucked above the screen until the pointer touches the top edge */
-#navigator-toolbox { visibility: visible !important; position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; z-index: 10 !important; margin-top: 0 !important; border: none !important; background: transparent !important; transform: translateY(calc(-100% + 8px)); opacity: 0; transition: transform 0.2s, opacity 0.2s; }
-#navigator-toolbox:hover { transform: none; opacity: 1; }
-#nav-bar { width: fit-content !important; margin: 0 auto !important; height: 76px !important; padding: 0 24px !important; background: #0b0d16 !important; border-bottom: 3px solid !important; border-image: linear-gradient(90deg, #00e0ff, #8b5cff 50%, #ff4d8d) 1 !important; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.6) !important; }
-#nav-bar-customization-target { gap: 18px !important; }
+/* Extensions like uBlock Origin keep working without a button, Back and Forward only show when there is somewhere to go */
+#nav-bar .unified-extensions-item, #back-button[disabled], #forward-button[disabled] { display: none !important; }
 
-#nav-bar toolbarbutton { --toolbarbutton-border-radius: 14px; flex-direction: row !important; min-height: 60px !important; padding: 0 28px !important; margin: 8px 0 !important; border: 1px solid rgba(255, 255, 255, 0.14) !important; border-radius: 14px !important; background: rgba(28, 33, 54, 0.9) !important; color: #f3f5ff !important; }
-#nav-bar toolbarbutton:hover { background: linear-gradient(135deg, #8b5cff, #00b3ff) !important; border-color: transparent !important; color: #ffffff !important; box-shadow: 0 0 20px rgba(139, 92, 255, 0.6) !important; }
-#nav-bar toolbarbutton .toolbarbutton-icon { width: 36px !important; height: 36px !important; padding: 0 !important; background: none !important; fill: currentColor !important; }
-#nav-bar toolbarbutton .toolbarbutton-text { display: flex !important; font-size: 26px !important; font-weight: bold !important; padding: 0 0 0 12px !important; min-height: 0 !important; color: inherit !important; }
+/* The bar is a dock floating over the page, centered, and stays tucked above the screen until the pointer touches the top edge. The padding is part of the hover area, so the gap above the dock does not hide it */
+#navigator-toolbox { visibility: visible !important; position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; z-index: 10 !important; margin-top: 0 !important; padding: 14px 0 0 !important; border: none !important; background: transparent !important; transform: translateY(calc(-100% + 8px)); opacity: 0; transition: transform 0.2s, opacity 0.2s; }
+#navigator-toolbox:hover { transform: none; opacity: 1; }
+#nav-bar { width: fit-content !important; height: auto !important; margin: 0 auto !important; padding: 10px !important; border: 2px solid transparent !important; border-radius: 32px !important; outline: none !important; background: linear-gradient(#12152a, #0b0d16) padding-box, linear-gradient(90deg, #00e0ff, #8b5cff 50%, #ff4d8d) border-box !important; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6) !important; overflow: visible !important; }
+#nav-bar-customization-target { gap: 8px !important; overflow: visible !important; }
+
+#nav-bar toolbarbutton { flex-direction: column !important; justify-content: center !important; gap: 6px !important; width: 112px !important; height: 92px !important; padding: 0 !important; margin: 0 !important; border: none !important; border-radius: 22px !important; background: transparent !important; color: #f3f5ff !important; transition: transform 0.15s, background-color 0.15s !important; }
+#nav-bar toolbarbutton:hover { background: linear-gradient(135deg, #8b5cff, #00b3ff) !important; color: #ffffff !important; box-shadow: 0 0 22px rgba(139, 92, 255, 0.6) !important; transform: scale(1.08); }
+#nav-bar toolbarbutton .toolbarbutton-icon { width: 40px !important; height: 40px !important; padding: 0 !important; margin: 0 !important; background: none !important; fill: currentColor !important; }
+#nav-bar toolbarbutton .toolbarbutton-text { display: flex !important; max-height: 28px !important; background: none !important; font-size: 20px !important; font-weight: bold !important; padding: 0 !important; margin: 0 !important; min-height: 0 !important; color: inherit !important; }
 #nav-bar toolbarbutton .toolbarbutton-badge-stack { padding: 0 !important; background: none !important; }
 
 /* Hide the bar on the ACID TV page itself, only show it on other sites */
 :root:has(.tabbrowser-tab[selected][label="ACID TV"]) #nav-bar { display: none !important; }
+:root:has(.tabbrowser-tab[selected][label="ACID TV"]) #navigator-toolbox { padding: 0 !important; }
