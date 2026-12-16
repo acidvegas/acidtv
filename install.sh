@@ -97,6 +97,10 @@ data.setdefault('policies', {}).setdefault('ExtensionSettings', {}).setdefault('
 open(path, 'w').write(json.dumps(data, indent=2) + '\n')
 EOF
 
+echo 'Adding the kiosk Back button script to Firefox (needs sudo)...'
+sudo install -D -m 644 system/firefox/acidtv.cfg /etc/firefox/acidtv.cfg
+sudo install -D -m 644 system/firefox/acidtv-pref.js /etc/firefox/defaults/pref/acidtv.js
+
 echo 'Installing the mpv settings for local videos...'
 if [ -e ~/.config/mpv/mpv.conf ] || [ -e ~/.config/mpv/input.conf ]; then
 	echo '  ~/.config/mpv already has settings, leaving them alone (see system/mpv)'
