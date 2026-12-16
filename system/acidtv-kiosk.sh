@@ -24,7 +24,10 @@ else
 	exit 1
 fi
 
-pgrep -f -- "--kiosk --profile $PROFILE" >/dev/null && exit 0
+if pgrep -f -- "--kiosk --profile $PROFILE" >/dev/null; then # Already open, bring it back if Desktop minimized it
+	python3 -I -c 'import os, socket; s = socket.socket(socket.AF_UNIX); s.connect(os.environ["XDG_RUNTIME_DIR"] + "/acidtv.sock"); s.sendall(b"{\"restore\": \"kiosk\"}\n")' 2>/dev/null
+	exit 0
+fi
 
 mkdir -p "$PROFILE/chrome"
 cp "$DIR/firefox/user.js" "$PROFILE/user.js"

@@ -118,6 +118,8 @@ What BACK does depends on what is in front:
 
 A MENU button can be added in **Settings, Remote, Steam menu button**: it opens the menu in Steam Big Picture *(F1)* and the subtitle and audio track menu in mpv.
 
+The Desktop tile minimizes ACID TV. Press HOME on the air mouse or the phone remote to bring it back, or open ACID TV from the app grid.
+
 To use a phone, turn on **Settings, Phone remote**, scan the QR code and type the pairing code from the TV. If the PC has a firewall, allow the phone port *(`sudo ufw allow 8081/tcp`)*.
 
 ## Layout

@@ -1222,8 +1222,9 @@ async def route(method: str, path: str, headers: dict, body: bytes) -> tuple:
 		return 200, 'application/json', json.dumps({'message': 'Updated, restarting. Run install.sh again if the release notes say so'}).encode()
 
 	if path == '/api/desktop':
-		for pid in kiosk_pids():
-			os.kill(pid, signal.SIGTERM)
+		if helper({'minimize': 'kiosk'}): # Without the extension HOME could not bring it back, close it instead
+			for pid in kiosk_pids():
+				os.kill(pid, signal.SIGTERM)
 		return ok
 
 	return fail(404, 'not found')
@@ -1252,6 +1253,10 @@ async def route_phone(method: str, path: str, headers: dict, body: bytes) -> tup
 			return 200, 'text/html; charset=utf-8', (WEB / 'phone.html').read_bytes()
 		if path == '/icon.svg':
 			return 200, 'image/svg+xml', (WEB / 'img/icon.svg').read_bytes(), 'Cache-Control: max-age=86400\r\n'
+		if path == '/icon.png':
+			return 200, 'image/png', (WEB / 'img/icon.png').read_bytes(), 'Cache-Control: max-age=86400\r\n'
+		if path == '/phone.webmanifest':
+			return 200, 'application/manifest+json', (WEB / 'phone.webmanifest').read_bytes()
 		if path == '/status':
 			return 200, 'application/json', json.dumps({'paired': phone_paired(headers)}).encode()
 		return fail(404, 'not found')
@@ -1287,7 +1292,7 @@ async def route_phone(method: str, path: str, headers: dict, body: bytes) -> tup
 		elif key == 'back':
 			error = await press_back()
 		elif key == 'home':
-			error = helper({'keys': ['Alt_L', 'Home']}) if 'firefox' in focused()[0] else '' # The kiosk's home page is ACID TV
+			error = helper({'restore': 'kiosk', 'keys': ['Alt_L', 'Home'] if 'firefox' in focused()[0] else []}) # Back from the desktop, or to the kiosk's home page, which is ACID TV
 		elif key in ('playpause', 'rewind', 'forward'):
 			error = await asyncio.to_thread(media_key, key)
 		elif key in ('volup', 'voldown', 'mute'):

@@ -78,7 +78,27 @@ export default class AcidTVExtension extends Extension {
 		}
 	}
 
+	_kiosk() { // The window of the Firefox running ACID TV, not one opened on the desktop
+		return global.get_window_actors().map(actor => actor.meta_window).find(win => {
+			try {
+				const args = new TextDecoder().decode(GLib.file_get_contents(`/proc/${win.get_pid()}/cmdline`)[1]);
+				return args.includes('--kiosk') && args.includes('acidtv-profile');
+			} catch (e) {
+				return false;
+			}
+		});
+	}
+
 	_handle(message) {
+		if (message.minimize === 'kiosk')
+			this._kiosk()?.minimize();
+		if (message.restore === 'kiosk') { // HOME brings ACID TV back after Desktop, and does nothing else on that press
+			const win = this._kiosk();
+			if (win?.minimized) {
+				Main.activateWindow(win);
+				return;
+			}
+		}
 		const time = () => Clutter.get_current_event_time() * 1000;
 		if (Array.isArray(message.keys)) { // Pressed together, released in reverse, like Alt+Left
 			const keys = message.keys.map(name => Clutter[`KEY_${name}`]).filter(Boolean);
@@ -107,7 +127,7 @@ export default class AcidTVExtension extends Extension {
 		if (typeof message.osd === 'string') // A prompt over whatever is in front, even a fullscreen game
 			Main.osdWindowManager.showAll(Gio.ThemedIcon.new('application-exit-symbolic'), message.osd.slice(0, 100));
 		if (message.raise === 'firefox') { // A link sent from the phone opened in the kiosk, bring it in front of a game or the player
-			const win = global.get_window_actors().map(actor => actor.meta_window).find(win => (win.get_wm_class() ?? '').toLowerCase().includes('firefox'));
+			const win = this._kiosk();
 			if (win)
 				Main.activateWindow(win);
 		}

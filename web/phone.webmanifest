@@ -1,0 +1,14 @@
+{
+	"id": "/",
+	"name": "ACID TV Remote",
+	"short_name": "ACID TV",
+	"start_url": "/",
+	"scope": "/",
+	"display": "standalone",
+	"background_color": "#05060b",
+	"theme_color": "#05060b",
+	"icons": [
+		{"src": "/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+		{"src": "/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+	]
+}

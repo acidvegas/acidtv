@@ -28,6 +28,7 @@ KEY_F1      = 59
 KEY_LEFTALT = 56
 KEY_LEFT    = 105
 KEY_Q       = 16
+KEY_HOME    = 172                         # KEY_HOMEPAGE, the HOME button on a typical air mouse
 UI_CREATE   = 0x5501
 UI_EVBIT    = 0x40045564
 UI_KEYBIT   = 0x40045565
@@ -131,19 +132,19 @@ def on_back(keyboard: int, uid: int, back: int):
 	elif pid > 1 and owner(pid) == uid and (name.startswith('steam_app_') or launched_by_acidtv(pid)): # Never anything outside the TV user's own processes
 		if PENDING['pid'] != pid or time.monotonic() > PENDING['until']: # A stray press must not lose a game's progress
 			PENDING.update(pid=pid, until=time.monotonic() + CONFIRM)
-			notify(uid, 'Press BACK again to quit')
+			notify(uid, {'osd': 'Press BACK again to quit'})
 			return
 		PENDING['pid'] = 0
 		os.kill(pid, signal.SIGTERM)
 		logging.info(f'closed {name} ({pid})')
 
 
-def notify(uid: int, text: str):
+def notify(uid: int, message: dict):
 	'''
-	Show a prompt over whatever is in front through the acidtv GNOME extension
+	Send a message to the acidtv GNOME extension
 
 	:param uid: the TV user, only their own extension socket is trusted
-	:param text: prompt to show
+	:param message: {"osd": "..."} to show a prompt over whatever is in front or {"restore": "kiosk"} to bring ACID TV back from the desktop
 	'''
 
 	path = f'/run/user/{uid}/acidtv.sock'
@@ -155,9 +156,9 @@ def notify(uid: int, text: str):
 		with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
 			client.settimeout(2)
 			client.connect(path)
-			client.sendall(json.dumps({'osd': text}).encode() + b'\n')
+			client.sendall(json.dumps(message).encode() + b'\n')
 	except OSError as e:
-		logging.warning(f'cannot show the prompt: {e}')
+		logging.warning(f'cannot reach the extension: {e}')
 
 
 def on_menu(keyboard: int, uid: int):
@@ -222,7 +223,7 @@ def remote_nodes(device: str) -> list:
 
 def main(path: Path):
 	'''
-	Watch the remote for BACK and MENU, picking up changes to the remote setup and the remote being plugged in or out
+	Watch the remote for BACK, MENU and HOME, picking up changes to the remote setup and the remote being plugged in or out
 
 	:param path: settings.json written by the Settings screen, its folder's owner is the TV user
 	'''
@@ -267,6 +268,8 @@ def main(path: Path):
 							on_back(keyboard, uid, back)
 						elif kind == EV_KEY and menu and code == menu and value == 1:
 							on_menu(keyboard, uid)
+						elif kind == EV_KEY and code == KEY_HOME and value == 1:
+							notify(uid, {'restore': 'kiosk'})
 		except OSError as e:
 			logging.warning(f'lost the remote: {e}')
 		finally:
