@@ -6,10 +6,11 @@
 /* Extensions like uBlock Origin keep working without a button, Back and Forward only show when there is somewhere to go, Back to the ACID TV page is what Home is for (acidtv.cfg) */
 #nav-bar .unified-extensions-item, #back-button[disabled], #back-button[acidtv-home], #forward-button[disabled] { display: none !important; }
 
-/* The bar is a dock floating over the page, centered, and stays tucked above the screen until the pointer touches the top edge. The padding is part of the hover area, so the gap above the dock does not hide it */
-#navigator-toolbox { visibility: visible !important; position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; z-index: 10 !important; margin-top: 0 !important; padding: 14px 0 0 !important; border: none !important; background: transparent !important; transform: translateY(calc(-100% + 8px)); opacity: 0; transition: transform 0.2s, opacity 0.2s; }
-#navigator-toolbox:hover { transform: none; opacity: 1; }
-#nav-bar { width: fit-content !important; height: auto !important; margin: 0 auto !important; padding: 10px !important; border: 2px solid transparent !important; border-radius: 32px !important; outline: none !important; background: linear-gradient(#12152a, #0b0d16) padding-box, linear-gradient(90deg, #00e0ff, #8b5cff 50%, #ff4d8d) border-box !important; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6) !important; overflow: visible !important; }
+/* The bar is a dock floating over the page, centered, and stays tucked above the screen until the pointer touches the top edge. The toolbox around it is only a 1px line along that edge, so the page stays clickable everywhere outside the dock, and ::before covers the gap above the dock so crossing it does not hide the dock */
+#navigator-toolbox { visibility: visible !important; position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; z-index: 10 !important; height: 1px !important; min-height: 0 !important; margin-top: 0 !important; padding: 0 !important; border: none !important; background: transparent !important; overflow: visible !important; }
+#nav-bar { position: absolute !important; top: 14px !important; left: 50% !important; transform: translate(-50%, calc(-100% - 14px)); opacity: 0; transition: transform 0.2s, opacity 0.2s; width: max-content !important; height: auto !important; margin: 0 !important; padding: 10px !important; border: 2px solid transparent !important; border-radius: 32px !important; outline: none !important; background: linear-gradient(#12152a, #0b0d16) padding-box, linear-gradient(90deg, #00e0ff, #8b5cff 50%, #ff4d8d) border-box !important; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6) !important; overflow: visible !important; }
+#nav-bar::before { content: ''; position: absolute; top: -16px; left: 0; right: 0; height: 16px; }
+#navigator-toolbox:hover #nav-bar { transform: translateX(-50%); opacity: 1; }
 #nav-bar-customization-target { gap: 8px !important; overflow: visible !important; }
 
 #nav-bar toolbarbutton { flex-direction: column !important; justify-content: center !important; gap: 6px !important; width: 112px !important; height: 92px !important; padding: 0 !important; margin: 0 !important; border: none !important; border-radius: 22px !important; background: transparent !important; color: #f3f5ff !important; transition: transform 0.15s, background-color 0.15s !important; }
@@ -20,4 +21,4 @@
 
 /* Hide the bar on the ACID TV page itself, only show it on other sites */
 :root:has(.tabbrowser-tab[selected][label="ACID TV"]) #nav-bar { display: none !important; }
-:root:has(.tabbrowser-tab[selected][label="ACID TV"]) #navigator-toolbox { padding: 0 !important; }
+:root:has(.tabbrowser-tab[selected][label="ACID TV"]) #navigator-toolbox { height: 0 !important; }
