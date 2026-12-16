@@ -1238,7 +1238,7 @@ function oskClose() {
 	hide('osk');
 }
 
-function oskOpen(input, done) { // On-screen keyboard for typing with only a remote
+function oskOpen(input, done, label = 'Done') { // On-screen keyboard for typing with only a remote
 	const board = document.getElementById('osk');
 	const type  = text => {
 		input.value = text === null ? input.value.slice(0, -1) : input.value + text;
@@ -1249,7 +1249,7 @@ function oskOpen(input, done) { // On-screen keyboard for typing with only a rem
 	board.replaceChildren(
 		make('div', {className: 'osk-text', textContent: input.placeholder}),
 		...OSK_ROWS.map(row => make('div', {className: 'osk-row'}, ...[...row].map(ch => key(ch, () => type(ch))))),
-		make('div', {className: 'osk-row'}, key('Space', () => type(' '), true), key('Delete', () => type(null), true), key('Done', () => {
+		make('div', {className: 'osk-row'}, key('Space', () => type(' '), true), key('Delete', () => type(null), true), key(label, () => {
 			const finish = oskDone;
 			oskClose();
 			if (finish)
@@ -1602,9 +1602,9 @@ function searchOpen(result) {
 	show('music');
 }
 
-function searchPick() { // Done on the on-screen keyboard: move the highlight onto the results
-	const first = document.querySelector('#search-results .result');
-	if (first && document.querySelector('.pad-focus'))
+function searchPick() { // The on-screen keyboard was hidden: move the highlight onto the results, or Go when nothing matched
+	const first = document.querySelector('#search-results .result') || document.querySelector('#search-form .go');
+	if (document.querySelector('.pad-focus'))
 		focusPad(first);
 }
 
@@ -1616,10 +1616,7 @@ async function searchShow() {
 	if (seq !== searchSeq)
 		return;
 	document.getElementById('view-search').classList.toggle('results', Boolean(query));
-	list.replaceChildren(...(query ? [
-		make('button', {className: 'result web', onclick: () => document.getElementById('search-form').requestSubmit()}, make('b', {textContent: `Search the web for "${query}"`})),
-		...(data ? data.results : []).map(result => make('button', {className: 'result', onclick: () => searchOpen(result)}, make('b', {textContent: result.name}), make('span', {textContent: result.detail}))),
-	] : []));
+	list.replaceChildren(...(data ? data.results : []).map(result => make('button', {className: 'result', onclick: () => searchOpen(result)}, make('b', {textContent: result.name}), make('span', {textContent: result.detail}))));
 }
 
 function searchStart() { // The bar on the home screen: open an empty search screen ready to type
@@ -2149,6 +2146,11 @@ document.addEventListener('click', event => { // When OK is the left click, aim 
 	event.preventDefault();
 	event.stopImmediatePropagation();
 	el.click();
+}, true);
+
+document.addEventListener('click', event => { // A click anywhere else hides the on-screen keyboard
+	if (!document.getElementById('osk').classList.contains('hidden') && !event.target.closest('#osk, input'))
+		oskClose();
 }, true);
 
 for (const event of ['mousemove', 'mousedown', 'keydown', 'wheel'])

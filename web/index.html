@@ -168,7 +168,7 @@
 
 		<section id="view-search" class="view hidden">
 			<form id="search-form" onsubmit="search(event)">
-				<input id="query" type="text" placeholder="Search - press OK on the box to type" autocomplete="off" onfocus="typing(true)" onblur="typing(false)" oninput="searchLive()" onclick="oskOpen(this, searchPick)">
+				<input id="query" type="text" placeholder="Search - press OK on the box to type" autocomplete="off" onfocus="typing(true)" onblur="typing(false)" oninput="searchLive()" onclick="oskOpen(this, searchPick, 'Hide')">
 				<button type="submit" class="go">Go</button>
 			</form>
 			<div id="search-results"></div>
