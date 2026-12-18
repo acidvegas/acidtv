@@ -195,6 +195,9 @@ def build_items() -> tuple:
 		for appid, name in sorted(cached('steam', 10, steam_games).items(), key=lambda game: game[1].lower()):
 			add(f'steam-{appid}', name=name, section='games', argv=[*steam, f'steam://rungameid/{appid}'], art_path=steam_art(appid))
 
+	if flatpak_installed('com.valvesoftware.SteamLink'):
+		add('steamlink', name='Steam Link', section='games', argv=['flatpak', 'run', 'com.valvesoftware.SteamLink'], color='#66c0f4')
+
 	for game in config.get('local_games', []):
 		add(game['id'], name=game['name'], section='games', argv=game['argv'], art_path=custom_logo(game['id']) or Path(game.get('art', '')).expanduser())
 
@@ -876,7 +879,7 @@ async def press_back() -> str:
 	if name == 'mpv':
 		return helper({'keys': ['q']}) # mpv.conf saves the position on quit
 
-	if pid > 1 and (name.startswith(('steam_app_', 'steam_proton')) or launched_by_acidtv(pid)):
+	if pid > 1 and (name.startswith(('steam_app_', 'steam_proton', 'com.valvesoftware.steamlink')) or launched_by_acidtv(pid)):
 		try:
 			os.kill(pid, signal.SIGTERM) # Only works on this user's own processes
 		except OSError as e:

@@ -130,7 +130,7 @@ def on_back(keyboard: int, uid: int, back: int):
 	elif name == 'steam': # Big Picture, where Escape is Back. Games started from it are steam_app_ windows, or steam_proton outside its library, and still close below
 		press(keyboard, KEY_ESC)
 		logging.info('steam back')
-	elif pid > 1 and owner(pid) == uid and (name.startswith(('steam_app_', 'steam_proton')) or launched_by_acidtv(pid)): # Never anything outside the TV user's own processes
+	elif pid > 1 and owner(pid) == uid and (name.startswith(('steam_app_', 'steam_proton', 'com.valvesoftware.steamlink')) or launched_by_acidtv(pid)): # Never anything outside the TV user's own processes
 		if PENDING['pid'] != pid or time.monotonic() > PENDING['until']: # A stray press must not lose a game's progress
 			PENDING.update(pid=pid, until=time.monotonic() + CONFIRM)
 			notify(uid, {'osd': 'Hold BACK or press it again to quit'})
