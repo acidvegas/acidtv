@@ -67,6 +67,7 @@ LEARN_FILE    = RUNTIME / 'acidtv-learn' # While it holds a time still to come, 
 MUSIC_SOCKET  = RUNTIME / 'acidtv-music.sock' # IPC of the mpv that plays music in the background
 STEAM_DIRS    = [HOME / '.local/share/Steam', HOME / '.steam/steam', HOME / '.var/app/com.valvesoftware.Steam/.local/share/Steam', HOME / 'snap/steam/common/.local/share/Steam']
 FLATPAK_APPS  = [HOME / '.local/share/flatpak/app', Path('/var/lib/flatpak/app')]
+FLATPAK_ICONS = Path('/var/lib/flatpak/exports/share/icons/hicolor') # App icons of system wide Flatpaks, by size
 CUSTOM_LOGOS  = BASE / 'logos' # Logos for your own config.json tiles, kept out of git
 ANSI_DIR      = BASE / 'cache/ansi' # PNG renders of ANSI art from 16colo.rs for the ANSI theme, one folder per pack, kept out of git
 ANSI_SITE     = 'https://16colo.rs'
@@ -350,11 +351,11 @@ def build_items() -> tuple:
 	steam = steam_command()
 	if steam and settings['steam']:
 		add('steam', name='Steam', section='games', argv=[*steam, 'steam://open/bigpicture'], color='#1b2838', logo=logo('steam'))
+	if flatpak_installed('com.valvesoftware.SteamLink'): # Right after Steam, before the games
+		add('steamlink', name='Steam Link', section='games', argv=['flatpak', 'run', 'com.valvesoftware.SteamLink'], color='#66c0f4', art_path=next(FLATPAK_ICONS.glob('*/apps/com.valvesoftware.SteamLink.png'), Path()))
+	if steam and settings['steam']:
 		for appid, name in sorted(cached('steam', 10, steam_games).items(), key=lambda game: game[1].lower()):
 			add(f'steam-{appid}', name=name, section='games', argv=[*steam, f'steam://rungameid/{appid}'], art_path=steam_art(appid))
-
-	if flatpak_installed('com.valvesoftware.SteamLink'):
-		add('steamlink', name='Steam Link', section='games', argv=['flatpak', 'run', 'com.valvesoftware.SteamLink'], color='#66c0f4')
 
 	for game in config.get('local_games', []):
 		add(game['id'], name=game['name'], section='games', argv=game['argv'], art_path=custom_logo(game['id']) or Path(game.get('art', '')).expanduser())
@@ -1860,7 +1861,7 @@ def steam_art(appid: str) -> Path:
 	if (folder / 'header.jpg').is_file():
 		return folder / 'header.jpg'
 
-	return next(folder.glob('*/library_header.jpg'), folder / 'header.jpg')
+	return next(folder.glob('*/header.jpg'), next(folder.glob('*/library_header.jpg'), folder / 'header.jpg')) # Newer Steam keeps it in a hashed subfolder
 
 
 def steam_command() -> list:
