@@ -135,8 +135,8 @@ main  { height: 86vh; padding: 0 4vw 4vh; }
 .grid .tile img, .grid .tile .noart { width: 100%; aspect-ratio: 460 / 215; object-fit: contain; background: rgba(0, 0, 0, 0.35); }
 .grid .tile .noart { display: flex; align-items: center; justify-content: center; }
 .grid .tile .noart .icon { width: 10vh; height: 10vh; stroke: url(#g-arcade); }
-.grid .tile .brand { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 460 / 215; background: rgba(0, 0, 0, 0.35); font-size: 5vh; font-weight: bold; text-align: center; padding: 0 1vw; }
-.grid .tile .brand img { width: 78%; height: 62%; aspect-ratio: auto; object-fit: contain; background: none; filter: drop-shadow(0 0 1.2vh color-mix(in srgb, var(--brand) 45%, transparent)); }
+.grid .tile .brand { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 460 / 215; background: rgba(0, 0, 0, 0.35); font-size: 5vh; font-weight: bold; text-align: center; padding: 0 1vw; }
+.grid .tile .brand img { position: absolute; inset: 0; margin: auto; width: 78%; height: 62%; aspect-ratio: auto; object-fit: contain; background: none; filter: drop-shadow(0 0 1.2vh color-mix(in srgb, var(--brand) 45%, transparent)); }
 .grid .tile:hover .brand { background: radial-gradient(ellipse at center, color-mix(in srgb, var(--brand) 22%, rgba(0, 0, 0, 0.35)), rgba(0, 0, 0, 0.35) 75%); }
 .grid .tile .label { font-size: 2.6vh; padding: 0 1vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 
