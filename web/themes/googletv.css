@@ -1,0 +1,52 @@
+/* acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv) */
+/* themes/googletv.css - Google TV style: a wide banner that fades in from the left, a row of cards, pill tabs, a white focus ring */
+
+:root { --bg: #111318; --glass: #1f2229; --glass-hi: #2b2f38; --line: transparent; --text: #e3e3e3; --muted: #a8abb3; --accent: #a8c7fa; }
+
+html, body { font-family: 'Inter', sans-serif; }
+html { background: #111318; }
+#bg { display: none; }
+body::before { display: none; }
+
+#title .icon { stroke: var(--accent); filter: none; }
+#title span { font-family: 'Inter', sans-serif; font-weight: 500; letter-spacing: 0; background: none; color: var(--text); }
+#brand small { font-family: 'Inter', sans-serif; letter-spacing: 0.2vh; font-weight: 500; color: var(--muted); }
+#devices { background: #1f2229; }
+#time, #weather-temp { font-family: 'Inter', sans-serif; font-weight: 500; text-shadow: none; }
+#time { font-size: 5vh; }
+
+/* The banner: art on the right, faded into the background colour toward the text on the left */
+body:has(#view-home:not(.hidden)) #hero { display: block; position: fixed; left: 0; right: 0; top: 14vh; height: 50vh; z-index: -1; pointer-events: none; }
+#hero-art { position: absolute; inset: 0 0 0 30vw; border-radius: 0 0 0 4vh; background: linear-gradient(90deg, #111318, transparent 45%), linear-gradient(0deg, #111318, transparent 40%), var(--hero-art) center / contain no-repeat, linear-gradient(135deg, color-mix(in srgb, var(--hero-color) 70%, #111318), #111318); }
+#hero-text { position: absolute; left: 5vw; bottom: 6vh; max-width: 50vw; }
+#hero-title { font-size: 8vh; font-weight: 600; color: #ffffff; }
+#hero-sub { margin-top: 1.5vh; font-size: 2.6vh; color: var(--muted); }
+
+#view-home:not(.hidden) { justify-content: flex-end; align-items: flex-start; gap: 2.5vh; padding: 0 1vw 5vh; }
+#home-search { align-self: flex-start; width: auto; height: 7vh; padding: 0 2.4vw; border: none; border-radius: 3.5vh; background: #1f2229; font-size: 2.6vh; font-weight: 500; color: var(--text); }
+#home-search .icon { stroke: var(--text); width: 3.2vh; height: 3.2vh; }
+#home-search:hover { transform: none; background: #2b2f38; box-shadow: none; }
+
+.row { justify-content: flex-start; gap: 1.6vw; }
+.tile { border: none; border-radius: 1.6vh; background: var(--glass); }
+.tile:hover { transform: none; background: var(--glass-hi); box-shadow: none; }
+.tile.big { width: 20vw; height: 11.25vw; flex-direction: row; gap: 1.2vw; background: linear-gradient(135deg, color-mix(in srgb, var(--a1) 75%, #111318), color-mix(in srgb, var(--a2) 55%, #111318)); }
+.tile.big:hover { background: linear-gradient(135deg, var(--a1), color-mix(in srgb, var(--a2) 75%, #111318)); }
+.tile.big .icon { width: 7vh; height: 7vh; stroke: #ffffff; filter: none; }
+.tile.big:hover .icon { transform: none; }
+.tile .label { font-weight: 500; }
+.tile.big .label { font-size: 3vh; }
+.tile.big:hover .label { background: none; color: #ffffff; }
+
+.tabs .tab, #settings-tabs .tab { border: none; border-radius: 3vh; background: transparent; color: var(--muted); font-weight: 500; }
+.tab.active { background: #e3e3e3; color: #111318; box-shadow: none; }
+.pill { border: none; border-radius: 3vh; background: var(--glass); font-weight: 500; }
+.pill.active, .pill.primary { background: var(--accent); color: #062e6f; }
+
+.grid .tile { border-radius: 1.4vh; overflow: hidden; }
+.grid .tile:hover { transform: none; }
+.grid .tile img, .grid .tile .noart, .grid .tile .brand { background: #2b2f38; }
+
+/* Focus is a white ring and a small grow */
+.pad-focus { outline: 0.45vh solid #ffffff !important; outline-offset: 0.5vh; box-shadow: none !important; }
+.tile.pad-focus { transform: scale(1.05); }

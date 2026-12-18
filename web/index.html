@@ -7,6 +7,7 @@
 	<title>ACID TV</title>
 	<link rel="icon" href="img/icon.svg" type="image/svg+xml">
 	<link rel="stylesheet" href="style.css">
+	<link rel="stylesheet" id="theme-css"> <!-- web/themes/NAME.css for every theme but ACID -->
 	<script src="vendor/qrcode.js" defer></script>
 	<script src="app.js" defer></script>
 </head>
@@ -52,6 +53,9 @@
 		<symbol id="i-mouse" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="6"/><path d="M12 6.5v4"/></symbol>
 		<symbol id="i-back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
 	</svg>
+
+	<canvas id="theme-bg"></canvas> <!-- Animated backgrounds some themes draw -->
+	<div id="hero"><div id="hero-art"></div><div id="hero-text"><div id="hero-title"></div><div id="hero-sub"></div></div></div> <!-- The highlighted tile, big, in themes with a banner -->
 
 	<header>
 		<button id="back" class="hidden" onclick="show('home')"><svg class="icon"><use href="#i-back"/></svg>Home</button>

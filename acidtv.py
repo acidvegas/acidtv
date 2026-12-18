@@ -16,6 +16,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -65,6 +66,10 @@ MUSIC_SOCKET  = RUNTIME / 'acidtv-music.sock' # IPC of the mpv that plays music 
 STEAM_DIRS    = [HOME / '.local/share/Steam', HOME / '.steam/steam', HOME / '.var/app/com.valvesoftware.Steam/.local/share/Steam', HOME / 'snap/steam/common/.local/share/Steam']
 FLATPAK_APPS  = [HOME / '.local/share/flatpak/app', Path('/var/lib/flatpak/app')]
 CUSTOM_LOGOS  = BASE / 'logos' # Logos for your own config.json tiles, kept out of git
+ANSI_DIR      = BASE / 'cache/ansi' # PNG renders of ANSI art from 16colo.rs for the ANSI theme, one folder per pack, kept out of git
+ANSI_SITE     = 'https://16colo.rs'
+ANSI_KEEP     = 300 # Pieces kept, the oldest packs go first
+ANSI          = {'fetching': False}
 RETROARCHES   = [ # How RetroArch may be installed: label, command, cores folders
 	('RetroArch (Flatpak)', ['flatpak', 'run', 'org.libretro.RetroArch'], [HOME / '.var/app/org.libretro.RetroArch/config/retroarch/cores']),
 	('RetroArch',           ['retroarch'],                                 [HOME / '.config/retroarch/cores', Path('/usr/lib/x86_64-linux-gnu/libretro'), Path('/usr/lib/aarch64-linux-gnu/libretro'), Path('/usr/lib/libretro')]),
@@ -115,9 +120,11 @@ DEFAULTS      = { # Settings before anything is changed on the Settings screen
 	'covers'   : ENV.get('ROM_COVERS') or '~/Games/covers',
 	'music'    : ENV.get('MUSIC') or '',
 	'remotes'  : [],
+	'theme'    : 'acid',
 	'phone'    : {'enabled': False, 'tokens': []},
 	'setup'    : False,
 }
+THEMES        = ('acid', 'appletv', 'googletv', 'xbox', 'steam', 'ps2', 'synthwave', 'crt', 'ansi', 'oled') # Looks the Settings screen offers, each but acid is web/themes/NAME.css
 ACTIONS       = ('up', 'down', 'left', 'right', 'ok', 'click', 'back', 'quit', 'home', 'menu', 'play_pause', 'stop', 'seek_forward', 'seek_back', 'next', 'previous', 'volume_up', 'volume_down', 'mute', 'sleep', 'screen_off', 'voice', 'mouse_mode') # What remote.py can do with a button, plus tile:ID
 KEY_NAMES     = { # evdev code -> what the Settings screen calls the button
 	1: 'Esc', 14: 'Backspace', 15: 'Tab', 28: 'Enter', 57: 'Space', 102: 'Home key', 103: 'Up', 104: 'Page up', 105: 'Left', 106: 'Right', 107: 'End', 108: 'Down', 109: 'Page down', 111: 'Delete',
@@ -154,6 +161,58 @@ SECURITY      = 'X-Frame-Options: DENY\r\nContent-Security-Policy: frame-ancesto
 LAN           = ipaddress.ip_network('192.168.0.0/16'), ipaddress.ip_network('10.0.0.0/8'), ipaddress.ip_network('172.16.0.0/12') # Home network ranges, not VPN or CGNAT
 PHONE         = {'server': None, 'code': '', 'expires': 0, 'tries': []} # Phone remote listener and its pairing code
 CACHE         = {} # name -> (time, value) for things that are slow to rebuild
+
+
+def ansi_fetch():
+	'''Download one pack of ANSI art renders from 16colo.rs: Blocktronics ACiD Trip first, then a random Blocktronics pack or a random pack from any year'''
+
+	def get(path: str) -> bytes:
+		with urllib.request.urlopen(urllib.request.Request(ANSI_SITE + path, headers={'User-Agent': USER_AGENT}), timeout=15) as response:
+			return response.read()
+
+	def packs(path: str) -> list:
+		return sorted(set(re.findall(r'href="/pack/([\w.-]+)/?"', get(path).decode(errors='replace'))))
+
+	try:
+		if not (ANSI_DIR / 'blocktronics_acid_trip').is_dir():
+			pack = 'blocktronics_acid_trip'
+		elif secrets.randbelow(2):
+			pack = secrets.choice(packs('/group/blocktronics'))
+		else:
+			year  = 1990 + secrets.randbelow(time.localtime().tm_year - 1990)
+			pages = [int(page) for page in re.findall(rf'href="/year/{year}/(\d+)"', get(f'/year/{year}/').decode(errors='replace'))]
+			pack  = secrets.choice(packs(f'/year/{year}/{secrets.choice(pages) if pages else ""}'))
+		files  = sorted(set(re.findall(rf'href="/pack/{re.escape(pack)}/([^"/]+\.ans)"', get(f'/pack/{pack}/').decode(errors='replace'), re.I)))
+		folder = ANSI_DIR / pack
+		folder.mkdir(parents=True, exist_ok=True)
+		for name in files[:60]:
+			data = get(f'/pack/{pack}/x1/{name}.png')
+			if data[:8] == b'\x89PNG\r\n\x1a\n' and int.from_bytes(data[20:24], 'big') <= 40000: # Taller renders take too much memory to draw
+				(folder / f'{urllib.parse.unquote(name)}.png').write_bytes(data)
+			time.sleep(0.3)
+		logging.info(f'ansi: {len(files)} pieces from {pack}')
+		pieces = sorted(ANSI_DIR.glob('*/*.png'), key=lambda path: path.stat().st_mtime)
+		for old in pieces[:max(0, len(pieces) - ANSI_KEEP)]:
+			old.unlink()
+		for empty in ANSI_DIR.iterdir():
+			if empty.is_dir() and not any(empty.iterdir()):
+				empty.rmdir()
+	except (OSError, ValueError, IndexError) as e:
+		logging.warning(f'ansi: could not fetch art: {e}')
+	finally:
+		ANSI['fetching'] = False
+
+
+def ansi_pieces() -> list:
+	'''List the cached ANSI art, and fetch a new pack when there is none or the newest is a day old'''
+
+	pieces = sorted(ANSI_DIR.glob('*/*.png'), key=lambda path: path.stat().st_mtime) if ANSI_DIR.is_dir() else []
+
+	if not ANSI['fetching'] and (not pieces or time.time() - pieces[-1].stat().st_mtime > 86400):
+		ANSI['fetching'] = True
+		threading.Thread(target=ansi_fetch, daemon=True).start()
+
+	return [{'url': f'/ansi/{urllib.parse.quote(path.parent.name)}/{urllib.parse.quote(path.name)}', 'pack': path.parent.name, 'file': path.stem} for path in pieces]
 
 
 def browse(where: str) -> dict:
@@ -1106,7 +1165,7 @@ async def route(method: str, path: str, headers: dict, body: bytes) -> tuple:
 			items, errors = await asyncio.to_thread(build_items)
 			settings      = read_settings()
 			tiles         = [{'id': key, 'name': item['name'], 'section': item['section'], 'url': item.get('url', ''), 'view': item.get('view', ''), 'color': item.get('color', ''), 'count': bool(item.get('count_url')), 'art': item.get('art') or (f'logos/{item["logo"]}' if item.get('logo') else '') or (f'/art/{key}' if item.get('art_path') and item['art_path'].is_file() else '')} for key, item in items.items()]
-			return 200, 'application/json', json.dumps({'items': tiles, 'errors': errors, 'search_url': read_config()[0].get('search_url') or 'https://www.google.com/search?q={q}', 'timezone': (settings['location'] or {}).get('timezone', ''), 'units': settings['units'], 'clock': settings['clock'], 'setup': settings['setup']}).encode()
+			return 200, 'application/json', json.dumps({'items': tiles, 'errors': errors, 'search_url': read_config()[0].get('search_url') or 'https://www.google.com/search?q={q}', 'timezone': (settings['location'] or {}).get('timezone', ''), 'units': settings['units'], 'clock': settings['clock'], 'setup': settings['setup'], 'theme': settings['theme']}).encode()
 
 		if path.startswith('/cover/'): # Movie and show posters saved on the media drive
 			root, _, rel = urllib.parse.unquote(path[7:]).partition('/')
@@ -1130,6 +1189,15 @@ async def route(method: str, path: str, headers: dict, body: bytes) -> tuple:
 				target = folder('covers') / console / name
 				if target.is_file():
 					return 200, 'image/png', await asyncio.to_thread(target.read_bytes), 'Cache-Control: max-age=86400\r\n'
+			return fail(404, 'not found')
+
+		if path == '/api/ansi':
+			return 200, 'application/json', json.dumps({'pieces': await asyncio.to_thread(ansi_pieces), 'fetching': ANSI['fetching']}).encode()
+
+		if path.startswith('/ansi/'): # Cached ANSI art renders
+			target = (ANSI_DIR / urllib.parse.unquote(path[6:])).resolve()
+			if target.is_relative_to(ANSI_DIR.resolve()) and target.suffix == '.png' and target.is_file():
+				return 200, 'image/png', await asyncio.to_thread(target.read_bytes), 'Cache-Control: max-age=604800\r\n'
 			return fail(404, 'not found')
 
 		if path.startswith('/art/'): # Steam and custom game art from outside web/
@@ -1480,6 +1548,8 @@ def save_settings(data: dict) -> str:
 				if root not in DEFAULTS['media'] or not isinstance(where, str) or (where and not Path(where).expanduser().is_dir()):
 					return 'That folder does not exist'
 			value = {**settings['media'], **value}
+		elif key == 'theme' and value in THEMES:
+			pass
 		elif key == 'setup' and isinstance(value, bool):
 			pass
 		elif key == 'remotes':

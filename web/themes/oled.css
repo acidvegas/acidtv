@@ -1,0 +1,33 @@
+/* acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv) */
+/* themes/oled.css - OLED black: pure black, thin white type, hairline borders, nothing moving */
+
+:root { --bg: #000000; --glass: #000000; --glass-hi: #0d0d0d; --line: #262626; --text: #ffffff; --muted: #7a7a7a; --a1: #ffffff; --a2: #ffffff; }
+
+html, body { font-family: 'Outfit', sans-serif; font-weight: 200; }
+html { background: #000000; }
+#bg, #fx { display: none !important; }
+body::before { display: none; }
+
+svg.icon, .t-stream .icon, .t-arcade .icon, .t-social .icon, .t-search .icon, .t-desktop .icon, #title .icon, #weather .icon, .grid .tile .noart .icon { stroke: #ffffff !important; stroke-width: 1 !important; filter: none !important; }
+.dev .icon { opacity: 0.25; }
+.dev.ok .icon { opacity: 0.8; }
+
+#title span { font-family: 'Outfit', sans-serif; font-weight: 200; letter-spacing: 1vh; background: none; color: #ffffff; }
+#brand small { font-family: 'Outfit', sans-serif; font-weight: 300; color: var(--muted); }
+#devices { background: transparent; border-color: var(--line); }
+#time, #weather-temp { font-family: 'Outfit', sans-serif; font-weight: 100; color: #ffffff; text-shadow: none; }
+#time { font-size: 9vh; }
+
+#home-search, .tile, .tab, .pill, #back { border: 1px solid var(--line) !important; background: #000000 !important; box-shadow: none !important; }
+#home-search { color: var(--muted); font-weight: 200; }
+.tile { transition: border-color 0.3s; }
+.tile:hover { transform: none; border-color: #8a8a8a !important; }
+.tile.big .icon { stroke-width: 0.8 !important; }
+.tile.big:hover .icon { transform: none; }
+.tile .label { font-weight: 200; letter-spacing: 0.4vh; }
+.tile.big:hover .label { background: none; color: #ffffff; }
+.tab.active, .pill.active, .pill.primary { border-color: #ffffff !important; color: #ffffff; box-shadow: none; }
+
+/* Focus is a plain white hairline */
+.pad-focus { outline: none !important; border-color: #ffffff !important; box-shadow: none !important; }
+.tile.pad-focus { transform: none; }

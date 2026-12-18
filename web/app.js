@@ -30,6 +30,8 @@ let errorsShown = new Set(); // config.json problems already shown
 let learn      = null; // Waiting for remote buttons from remote.py: {mode: setup or bind, step, since, device, buttons, last}
 let picking    = null; // Picking what a remote button does: {press, step: press or hold, binding}
 let padPointer = null; // Pointer position when the highlight last moved, so air mouse jitter does not clear it
+let theme      = 'acid'; // Look picked in Settings, set by loadItems
+let themeGen   = 0; // Bumped on every theme change so the old background stops drawing
 
 const SAVER_NAMES = ['ACID TV', 'ACID TV', 'ACID TV', 'HACK THE PLANET']; // What the saver spells out, picked again on every mode change
 const SAVER_FONTS = [['Orbitron', '900'], ['Monoton', '400'], ['Bungee Shade', '400'], ['Rubik Glitch', '400'], ['Press Start 2P', '400'], ['VT323', '400'], ['Audiowide', '400'], ['Faster One', '400'], ['Nabla', '400'], ['Zen Dots', '400'], ['Major Mono Display', '400'], ['Silkscreen', '400'], ['Rubik Wet Paint', '400'], ['Bungee Inline', '400'], ['Tilt Prism', '400']]; // Display fonts the saver picks from for ACID TV
@@ -674,7 +676,7 @@ const WEATHER_CODES  = { // WMO weather code: [description, icon, home screen ef
 };
 const SETUP_STEPS     = ['up', 'down', 'left', 'right', 'ok', 'back']; // Buttons Set up a remote asks for in order
 const ACTION_NAMES    = {up: 'Up', down: 'Down', left: 'Left', right: 'Right', ok: 'OK', click: 'Click', back: 'Back', quit: 'Quit app', home: 'Home', menu: 'Menu', play_pause: 'Play / pause', stop: 'Stop', seek_forward: 'Seek forward', seek_back: 'Seek back', next: 'Next', previous: 'Previous', volume_up: 'Volume up', volume_down: 'Volume down', mute: 'Mute', sleep: 'Sleep', screen_off: 'Screen off', voice: 'Voice search', mouse_mode: 'Pointer on / off'};
-const SETTINGS_TABS   = [['location', 'Weather & clock'], ['streaming', 'Streaming'], ['games', 'Games'], ['local', 'Videos & music'], ['remote', 'Remote'], ['phone', 'Phone remote'], ['system', 'System'], ['diagnostics', 'Diagnostics']];
+const SETTINGS_TABS   = [['location', 'Weather & clock'], ['streaming', 'Streaming'], ['games', 'Games'], ['local', 'Videos & music'], ['theme', 'Theme'], ['remote', 'Remote'], ['phone', 'Phone remote'], ['system', 'System'], ['diagnostics', 'Diagnostics']];
 const WIZARD_STEPS    = ['welcome', 'remote', 'location', 'streaming', 'done'];
 const OSK_ROWS        = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm,.-'];
 const EMPTY           = { // What an empty grid says
@@ -686,9 +688,173 @@ const EMPTY           = { // What an empty grid says
 };
 const PAD_KEYS        = {ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'a', NumpadEnter: 'a'}; // Keys remote.py sends for the remote's arrows and OK
 const SAVER_COLORS   = ['#00e0ff', '#8b5cff', '#ff4d8d', '#ffc371', '#00f5a0', '#ff5f6d', '#ffd200', '#4facfe'];
+const THEMES         = [['acid', 'ACID'], ['appletv', 'Apple TV style'], ['googletv', 'Google TV style'], ['xbox', 'Xbox style'], ['steam', 'Steam Big Picture style'], ['ps2', 'PS2 style'], ['synthwave', 'Synthwave'], ['crt', 'Green CRT'], ['ansi', 'ANSI / BBS'], ['oled', 'OLED black']];
+const THEME_BG       = { // Animated backgrounds drawn on #theme-bg: init(s) once, frame(s, ctx, dt, t) every frame
+	synthwave: {
+		init(s) {
+			s.stars = Array.from({length: 140}, () => [Math.random(), Math.random() * 0.55, Math.random() * 9]);
+		},
+		frame(s, ctx, dt, t) { // Striped sun over a neon grid rolling toward you
+			const horizon = s.h * 0.62, r = s.h * 0.2, cx = s.w / 2, cy = horizon - r * 0.3;
+			const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+			sky.addColorStop(0, '#07001a');
+			sky.addColorStop(0.6, '#2b0640');
+			sky.addColorStop(1, '#ff2e88');
+			ctx.fillStyle = sky;
+			ctx.fillRect(0, 0, s.w, horizon);
+			ctx.fillStyle = '#ffffff';
+			for (const [x, y, phase] of s.stars) {
+				ctx.globalAlpha = 0.3 + 0.7 * Math.abs(Math.sin(t * 0.7 + phase));
+				ctx.fillRect(x * s.w, y * s.h, 1.5, 1.5);
+			}
+			ctx.globalAlpha = 1;
+			const sun = ctx.createLinearGradient(0, cy - r, 0, cy + r);
+			sun.addColorStop(0, '#ffe36e');
+			sun.addColorStop(0.55, '#ff7b4a');
+			sun.addColorStop(1, '#ff1f8e');
+			ctx.save();
+			ctx.beginPath();
+			ctx.arc(cx, cy, r, 0, Math.PI * 2);
+			ctx.clip();
+			ctx.fillStyle = sun;
+			ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+			ctx.fillStyle = '#2b0640';
+			for (let i = 0; i < 8; i++) // Bands cut out of the lower half, drifting down and widening
+				ctx.fillRect(cx - r, cy + (i + (t * 0.25) % 1) / 8 * r, r * 2, (i + 1) * r * 0.014);
+			ctx.restore();
+			const floor = ctx.createLinearGradient(0, horizon, 0, s.h);
+			floor.addColorStop(0, '#1a0030');
+			floor.addColorStop(1, '#05000d');
+			ctx.fillStyle = floor;
+			ctx.fillRect(0, horizon, s.w, s.h - horizon);
+			ctx.strokeStyle = '#ff2bd6';
+			ctx.lineWidth   = Math.max(1, s.h / 400);
+			ctx.beginPath();
+			for (let i = -24; i <= 24; i++) {
+				ctx.moveTo(cx + i * s.w * 0.012, horizon);
+				ctx.lineTo(cx + i * s.w * 0.12, s.h);
+			}
+			for (let i = 0; i < 16; i++) {
+				const y = horizon + (s.h - horizon) * ((i + (t * 0.6) % 1) / 16) ** 2;
+				ctx.moveTo(0, y);
+				ctx.lineTo(s.w, y);
+			}
+			ctx.stroke();
+		},
+	},
+	ps2: {
+		init(s) {
+			s.towers = Array.from({length: 46}, () => ({a: Math.random() * Math.PI * 2, r: 2 + Math.random() * 10, h: 0.4 + Math.random() * 2.4, hue: 200 + Math.random() * 35}));
+			s.motes  = Array.from({length: 80}, () => ({x: Math.random(), y: Math.random(), z: Math.random(), v: 0.005 + Math.random() * 0.02}));
+		},
+		frame(s, ctx, dt, t) { // Glowing towers in a blue fog, slowly turning, with dust drifting up
+			const fog = ctx.createRadialGradient(s.w / 2, s.h * 0.55, 0, s.w / 2, s.h * 0.55, s.w * 0.7);
+			fog.addColorStop(0, '#0d2f7a');
+			fog.addColorStop(0.5, '#061a4a');
+			fog.addColorStop(1, '#010614');
+			ctx.fillStyle = fog;
+			ctx.fillRect(0, 0, s.w, s.h);
+			const spin = t * 0.04, f = s.h * 0.9, base = s.h * 0.78;
+			const towers = s.towers.map(tower => ({tower, x: Math.cos(tower.a + spin) * tower.r, z: Math.sin(tower.a + spin) * tower.r + 12})).filter(p => p.z > 1).sort((a, b) => b.z - a.z);
+			ctx.globalCompositeOperation = 'lighter';
+			for (const {tower, x, z} of towers) {
+				const sx = s.w / 2 + x / z * f, width = s.w * 0.12 / z, top = base - tower.h * f / z, bottom = base + f * 0.25 / z;
+				const a  = Math.min(1, 5 / z) * (0.55 + 0.45 * Math.sin(t * 1.3 + tower.a * 5));
+				const g  = ctx.createLinearGradient(0, top, 0, bottom);
+				g.addColorStop(0, `hsla(${tower.hue}, 100%, 85%, ${a})`);
+				g.addColorStop(0.4, `hsla(${tower.hue}, 100%, 60%, ${a * 0.45})`);
+				g.addColorStop(1, `hsla(${tower.hue}, 100%, 40%, 0)`);
+				ctx.fillStyle = g;
+				ctx.fillRect(sx - width / 2, top, width, bottom - top);
+				ctx.globalAlpha = 0.25;
+				ctx.fillRect(sx - width * 2, top, width * 4, bottom - top); // Soft glow around it
+				ctx.globalAlpha = 1;
+			}
+			ctx.globalCompositeOperation = 'source-over';
+			ctx.fillStyle = 'rgb(160, 200, 255)';
+			for (const mote of s.motes) {
+				mote.y -= mote.v * dt;
+				if (mote.y < 0)
+					mote.y = 1;
+				ctx.globalAlpha = 0.15 + mote.z * 0.55;
+				ctx.fillRect(mote.x * s.w + Math.sin(t * 0.5 + mote.z * 9) * s.w * 0.01, mote.y * s.h, 1 + mote.z * 3, 1 + mote.z * 3);
+			}
+			ctx.globalAlpha = 1;
+		},
+	},
+	ansi: {
+		init(s) {
+			s.scroller = ansiScroller();
+		},
+		frame(s, ctx, dt) { // ANSI art scrolling behind the tiles, dimmed so they stay readable
+			ctx.fillStyle = '#000000';
+			ctx.fillRect(0, 0, s.w, s.h);
+			s.scroller.draw(ctx, s.w, s.h, dt, 0.3, false);
+		},
+	},
+};
+
+SAVER_MODES.bbs = { // The ANSI theme's screensaver: the same art at full brightness, naming each piece
+	init(s) {
+		s.scroller = ansiScroller();
+	},
+	frame(s, ctx, dt) {
+		ctx.fillStyle = '#000000';
+		ctx.fillRect(0, 0, s.w, s.h);
+		s.scroller.draw(ctx, s.w, s.h, dt, 1, true);
+	},
+};
 
 let timeFormat = new Intl.DateTimeFormat(undefined, {hour: 'numeric', minute: '2-digit'}); // Rebuilt by setFormats once the settings load
 let dateFormat = new Intl.DateTimeFormat(undefined, {weekday: 'long', month: 'long', day: 'numeric'});
+
+function actionName(action) {
+	return action.startsWith('tile:') ? `Open ${items[action.slice(5)] ? items[action.slice(5)].name : action.slice(5)}` : ACTION_NAMES[action] || action;
+}
+
+function ansiScroller() { // ANSI art from api/ansi, one piece after another scrolling up like a BBS
+	const s = {strips: [], list: [], asked: -1e9, loading: false};
+	s.draw  = (ctx, w, h, dt, alpha, credit) => {
+		if (!s.list.length && performance.now() - s.asked > 10000) { // Ask again while the first pack downloads
+			s.asked = performance.now();
+			fetch('api/ansi').then(res => res.json()).then(data => s.list = data.pieces).catch(() => {});
+		}
+		const last = s.strips[s.strips.length - 1];
+		if (!s.loading && s.list.length && (!last || last.top + last.height < h * 1.5)) {
+			const piece = s.list[Math.floor(Math.random() * s.list.length)];
+			const img   = new Image();
+			s.loading   = true;
+			img.onload  = () => {
+				const end = s.strips.length ? s.strips[s.strips.length - 1] : null;
+				s.strips.push({img, piece, top: end ? end.top + end.height + h * 0.06 : 0, height: img.naturalHeight * w / img.naturalWidth});
+				s.loading = false;
+			};
+			img.onerror = () => s.loading = false;
+			img.src     = piece.url;
+		}
+		for (const strip of s.strips)
+			strip.top -= h * 0.09 * dt;
+		s.strips = s.strips.filter(strip => strip.top + strip.height > 0);
+		ctx.imageSmoothingEnabled = false; // Keep the blocks sharp
+		ctx.globalAlpha = alpha;
+		for (const strip of s.strips)
+			ctx.drawImage(strip.img, 0, strip.top, w, strip.height);
+		ctx.globalAlpha = 1;
+		if (!credit)
+			return;
+		const shown = s.strips.find(strip => strip.top < h * 0.6 && strip.top + strip.height > h * 0.4);
+		const text  = shown ? `${shown.piece.file}  -  ${shown.piece.pack}  -  16colo.rs` : s.list.length ? '' : 'Downloading ANSI art from 16colo.rs...';
+		if (!text)
+			return;
+		ctx.font = `${Math.round(h * 0.035)}px VT323, monospace`;
+		const width = ctx.measureText(text).width;
+		ctx.fillStyle = '#000000';
+		ctx.fillRect(w - width - h * 0.05, h * 0.92, width + h * 0.03, h * 0.05);
+		ctx.fillStyle = '#55ffff';
+		ctx.fillText(text, w - width - h * 0.035, h * 0.957);
+	};
+	return s;
+}
 
 function ansiArt(font, text) {
 	ansiArt.cache = ansiArt.cache || new Map(); // Each font + text is drawn once, then reused
@@ -925,6 +1091,7 @@ function focusPad(el) {
 	for (const old of document.querySelectorAll('.pad-focus'))
 		old.classList.remove('pad-focus');
 	el.classList.add('pad-focus');
+	heroSet(el);
 	padPointer = null;
 	sound('hover');
 	el.focus({preventScroll: true});
@@ -973,6 +1140,20 @@ function glitchLogo(ctx, x, y, size, color, rot = 0, text = false, alpha = 1) {
 	}
 }
 
+function heroSet(el) { // The banner some themes show: the highlighted tile's name, what is in it, its art and colour
+	const tile = el && el.closest && el.closest('.tile, #home-search');
+	if (!tile)
+		return;
+	const hero     = document.getElementById('hero');
+	const art      = tile.querySelector('img');
+	const sections = {'t-stream': ['watch'], 't-arcade': ['games', 'consoles', 'acid'], 't-social': ['social']}[[...tile.classList].find(name => name.startsWith('t-'))] || [];
+	const names    = Object.values(items).filter(item => sections.includes(item.section)).map(item => item.name);
+	document.getElementById('hero-title').textContent = tile.querySelector('.label') ? tile.querySelector('.label').textContent : tile.textContent.trim();
+	document.getElementById('hero-sub').textContent   = names.length ? names.slice(0, 4).join('  ·  ') + (names.length > 4 ? `  and ${names.length - 4} more` : '') : tile.classList.contains('t-desktop') ? 'The Linux desktop, HOME brings ACID TV back' : '';
+	hero.style.setProperty('--hero-art', art ? `url("${art.src}")` : 'none');
+	hero.style.setProperty('--hero-color', getComputedStyle(tile).getPropertyValue('--a1').trim() || '#8ab4ff');
+}
+
 function hide(id) {
 	document.getElementById(id).classList.add('hidden');
 }
@@ -981,6 +1162,69 @@ async function launch(id, name) {
 	sound('launch');
 	toast(`Opening ${name}...`);
 	await post('api/launch', {id: id});
+}
+
+function learnPoll(current) {
+	if (learn !== current)
+		return;
+	if (Date.now() - current.last > 15000) { // Nobody pressed anything
+		learnStop();
+		toast('No button pressed, stopped waiting');
+		return settingsDraw();
+	}
+	post('api/remote/learn', {on: true, since: current.since}).then(res => {
+		if (learn !== current)
+			return;
+		if (!res) {
+			learnStop();
+			return settingsDraw();
+		}
+		current.since = res.next;
+		for (const press of res.presses)
+			if (learn === current)
+				learnPress(press);
+		setTimeout(() => learnPoll(current), 250);
+	});
+}
+
+function learnPress(press) {
+	sound('click');
+	learn.last = Date.now();
+	if (learn.mode === 'bind') {
+		const remote = settings.settings.remotes.find(found => found.id === press.id);
+		learnStop();
+		picking = {press, step: 'press', binding: {...(remote && remote.buttons[press.button])}};
+		return settingsDraw();
+	}
+	if (learn.device && press.id !== learn.device.id)
+		return toast(`That was ${press.name}, press it on ${learn.device.name}`);
+	if (learn.buttons[press.button])
+		return toast(`${press.label} is already ${ACTION_NAMES[learn.buttons[press.button].press]}, press another button`);
+	learn.device = learn.device || {id: press.id, name: press.name};
+	const action = SETUP_STEPS[learn.step++];
+	learn.buttons[press.button] = {label: press.label, press: action === 'ok' && press.button === 'key:272' ? 'click' : action}; // An air mouse OK is its left click, keep it a click
+	if (learn.step < SETUP_STEPS.length)
+		return settingsDraw();
+	const done    = learn;
+	learnStop();
+	const old     = settings.settings.remotes.find(found => found.id === done.device.id);
+	const kept    = Object.fromEntries(Object.entries(old ? old.buttons : {}).filter(([button, binding]) => !done.buttons[button] && !SETUP_STEPS.includes(binding.press) && binding.press !== 'click')); // Extra buttons stay, the old arrows, OK and BACK go
+	const remotes = [...settings.settings.remotes.filter(found => found.id !== done.device.id), {id: done.device.id, name: done.device.name, buttons: {...done.buttons, ...kept}}];
+	settingsSave({remotes}, 'Remote saved');
+}
+
+function learnStart(mode) { // remote.py reports every button instead of acting on it until learnStop
+	sound('click');
+	learn = {mode, step: 0, since: null, device: null, buttons: {}, last: Date.now()};
+	settingsDraw();
+	learnPoll(learn);
+}
+
+function learnStop() {
+	if (!learn)
+		return;
+	learn = null;
+	post('api/remote/learn', {on: false});
 }
 
 function listFill(list, entries, open) { // Folder and file tiles for Local and Music
@@ -1018,6 +1262,8 @@ async function loadItems() {
 	}
 	searchUrl  = data.search_url;
 	config     = {units: data.units, clock: data.clock, setup: data.setup};
+	if (data.theme !== theme)
+		themeApply(data.theme);
 	setFormats(data.timezone);
 	const errors = data.errors.filter(error => !errorsShown.has(error));
 	if (errors.length) { // Problems in config.json, the rest of the tiles still load
@@ -1079,6 +1325,8 @@ async function loadItems() {
 		if (!grid.children.length)
 			grid.append(make('div', {className: 'empty', textContent: text}));
 	}
+	if (!document.getElementById('hero-title').textContent) // Something in the banner before anything is highlighted
+		heroSet(document.querySelector('#view-home .tile'));
 }
 
 async function localLoad() {
@@ -1329,6 +1577,26 @@ function padMove(direction) {
 		focusPad(best);
 }
 
+function pickAction(action) {
+	sound('click');
+	if (picking.step === 'press' && action !== 'none') {
+		picking.binding = {...picking.binding, press: action};
+		picking.step    = 'hold';
+		return settingsDraw();
+	}
+	const {press, binding, step} = picking;
+	picking = null;
+	const remotes = settings.settings.remotes.map(remote => ({...remote, buttons: {...remote.buttons}}));
+	let remote    = remotes.find(found => found.id === press.id);
+	if (!remote)
+		remotes.push(remote = {id: press.id, name: press.name, buttons: {}});
+	if (step === 'press') // Nothing: the button goes back to what it does on its own
+		delete remote.buttons[press.button];
+	else
+		remote.buttons[press.button] = {label: press.label, press: binding.press, ...(action !== 'none' ? {hold: action} : {})};
+	settingsSave({remotes: remotes.filter(found => Object.keys(found.buttons).length)}, step === 'press' ? 'Button removed' : 'Button saved');
+}
+
 function playLocal(entry) {
 	sound('launch');
 	toast(`Playing ${entry.name}...`);
@@ -1498,7 +1766,7 @@ function saverMode() {
 	clearTimeout(saverTimer);
 	if (document.getElementById('saver').classList.contains('hidden'))
 		return;
-	const names = ['bounce', ...Object.keys(SAVER_MODES)].filter(name => name !== saver.mode && (ansiFonts.length || !name.startsWith('ansi')));
+	const names = theme === 'ansi' ? ['bbs'] : ['bounce', ...Object.keys(SAVER_MODES)].filter(name => name !== saver.mode && name !== 'bbs' && (ansiFonts.length || !name.startsWith('ansi'))); // The ANSI theme only scrolls ANSI art
 	const name  = names[Math.floor(Math.random() * names.length)];
 	fade.classList.add('on');
 	setTimeout(() => { // Swap while the screen is faded to black
@@ -1525,7 +1793,8 @@ function saverMode() {
 		}
 		fade.classList.remove('on');
 	}, 500);
-	saverTimer = setTimeout(saverMode, 10000);
+	if (theme !== 'ansi') // ANSI art keeps scrolling, every other theme changes mode every 10 seconds
+		saverTimer = setTimeout(saverMode, 10000);
 }
 
 function scrollLocal(direction, id = 'local-list') {
@@ -1634,7 +1903,7 @@ async function settingsDraw() {
 	body.replaceChildren();
 	if (!settings)
 		return;
-	await (browsing ? settingsBrowse : {welcome: settingsWelcome, done: settingsDone, location: settingsLocation, streaming: settingsStreaming, games: settingsGames, local: settingsLocal, remote: settingsRemote, phone: settingsPhone, system: settingsSystem, diagnostics: settingsDiagnostics}[step || settingsTab])(body);
+	await (browsing ? settingsBrowse : {welcome: settingsWelcome, done: settingsDone, location: settingsLocation, streaming: settingsStreaming, games: settingsGames, local: settingsLocal, theme: settingsTheme, remote: settingsRemote, phone: settingsPhone, system: settingsSystem, diagnostics: settingsDiagnostics}[step || settingsTab])(body);
 	if (wizard >= 0 && step !== 'welcome' && step !== 'done' && !learn && !picking)
 		body.append(make('div', {className: 'settings-row wizard-nav'}, make('button', {className: 'pill', textContent: 'Back', onclick: () => wizardGo(-1)}), make('button', {className: 'pill primary', textContent: 'Next', onclick: () => wizardGo(1)})));
 	const targets = [...body.querySelectorAll('button, input')];
@@ -1836,93 +2105,6 @@ function settingsRemote(body) {
 	}
 }
 
-function actionName(action) {
-	return action.startsWith('tile:') ? `Open ${items[action.slice(5)] ? items[action.slice(5)].name : action.slice(5)}` : ACTION_NAMES[action] || action;
-}
-
-function pickAction(action) {
-	sound('click');
-	if (picking.step === 'press' && action !== 'none') {
-		picking.binding = {...picking.binding, press: action};
-		picking.step    = 'hold';
-		return settingsDraw();
-	}
-	const {press, binding, step} = picking;
-	picking = null;
-	const remotes = settings.settings.remotes.map(remote => ({...remote, buttons: {...remote.buttons}}));
-	let remote    = remotes.find(found => found.id === press.id);
-	if (!remote)
-		remotes.push(remote = {id: press.id, name: press.name, buttons: {}});
-	if (step === 'press') // Nothing: the button goes back to what it does on its own
-		delete remote.buttons[press.button];
-	else
-		remote.buttons[press.button] = {label: press.label, press: binding.press, ...(action !== 'none' ? {hold: action} : {})};
-	settingsSave({remotes: remotes.filter(found => Object.keys(found.buttons).length)}, step === 'press' ? 'Button removed' : 'Button saved');
-}
-
-function learnPoll(current) {
-	if (learn !== current)
-		return;
-	if (Date.now() - current.last > 15000) { // Nobody pressed anything
-		learnStop();
-		toast('No button pressed, stopped waiting');
-		return settingsDraw();
-	}
-	post('api/remote/learn', {on: true, since: current.since}).then(res => {
-		if (learn !== current)
-			return;
-		if (!res) {
-			learnStop();
-			return settingsDraw();
-		}
-		current.since = res.next;
-		for (const press of res.presses)
-			if (learn === current)
-				learnPress(press);
-		setTimeout(() => learnPoll(current), 250);
-	});
-}
-
-function learnPress(press) {
-	sound('click');
-	learn.last = Date.now();
-	if (learn.mode === 'bind') {
-		const remote = settings.settings.remotes.find(found => found.id === press.id);
-		learnStop();
-		picking = {press, step: 'press', binding: {...(remote && remote.buttons[press.button])}};
-		return settingsDraw();
-	}
-	if (learn.device && press.id !== learn.device.id)
-		return toast(`That was ${press.name}, press it on ${learn.device.name}`);
-	if (learn.buttons[press.button])
-		return toast(`${press.label} is already ${ACTION_NAMES[learn.buttons[press.button].press]}, press another button`);
-	learn.device = learn.device || {id: press.id, name: press.name};
-	const action = SETUP_STEPS[learn.step++];
-	learn.buttons[press.button] = {label: press.label, press: action === 'ok' && press.button === 'key:272' ? 'click' : action}; // An air mouse OK is its left click, keep it a click
-	if (learn.step < SETUP_STEPS.length)
-		return settingsDraw();
-	const done    = learn;
-	learnStop();
-	const old     = settings.settings.remotes.find(found => found.id === done.device.id);
-	const kept    = Object.fromEntries(Object.entries(old ? old.buttons : {}).filter(([button, binding]) => !done.buttons[button] && !SETUP_STEPS.includes(binding.press) && binding.press !== 'click')); // Extra buttons stay, the old arrows, OK and BACK go
-	const remotes = [...settings.settings.remotes.filter(found => found.id !== done.device.id), {id: done.device.id, name: done.device.name, buttons: {...done.buttons, ...kept}}];
-	settingsSave({remotes}, 'Remote saved');
-}
-
-function learnStart(mode) { // remote.py reports every button instead of acting on it until learnStop
-	sound('click');
-	learn = {mode, step: 0, since: null, device: null, buttons: {}, last: Date.now()};
-	settingsDraw();
-	learnPoll(learn);
-}
-
-function learnStop() {
-	if (!learn)
-		return;
-	learn = null;
-	post('api/remote/learn', {on: false});
-}
-
 async function settingsSave(change, message) {
 	if (!await post('api/settings', change))
 		return settingsDraw(); // The error is in a toast, show the screen again so it can be retried
@@ -1970,6 +2152,12 @@ async function settingsSystem(body) {
 				toast(data.message);
 		}), make('span', {className: 'settings-note', textContent: sys.version ? `Version ${sys.version}` : ''})),
 		make('div', {className: 'settings-row'}, make('span', {className: 'settings-label', textContent: 'Setup'}), pill('Run the first time setup again', wizardStart)));
+}
+
+function settingsTheme(body) {
+	body.append(make('h2', {textContent: 'Theme'}),
+		make('p', {className: 'settings-note', textContent: 'Changes the look right away. The ones named after other TVs and consoles only borrow their layout and feel.'}),
+		make('div', {className: 'settings-list'}, ...THEMES.map(([id, name]) => make('button', {className: id === theme ? 'pill active' : 'pill', textContent: name, onclick: () => settingsSave({theme: id}, `${name} theme`)}))));
 }
 
 function settingsWelcome(body) {
@@ -2073,6 +2261,39 @@ function tab(section) {
 		document.getElementById(`tab-${name}`).classList.toggle('active', name === section);
 		document.getElementById(`grid-${name}`).classList.toggle('hidden', name !== section);
 	}
+}
+
+function themeApply(id) {
+	theme = id;
+	document.documentElement.dataset.theme = id;
+	const link = document.getElementById('theme-css');
+	if (id === 'acid')
+		link.removeAttribute('href');
+	else
+		link.href = `themes/${id}.css`;
+	const gen    = ++themeGen;
+	const bg     = THEME_BG[id];
+	const canvas = document.getElementById('theme-bg');
+	canvas.style.display = bg ? 'block' : '';
+	if (!bg)
+		return;
+	const scale   = id === 'ansi' ? 1 : 0.5; // Smooth backgrounds can be drawn at half size, ANSI blocks need every pixel
+	canvas.width  = innerWidth * devicePixelRatio * scale;
+	canvas.height = innerHeight * devicePixelRatio * scale;
+	const ctx     = canvas.getContext('2d');
+	const s       = {w: canvas.width, h: canvas.height};
+	let last      = performance.now();
+	bg.init(s);
+	const frame = now => {
+		if (gen !== themeGen)
+			return;
+		const dt = Math.min((now - last) / 1000, 0.05);
+		last     = now;
+		if (document.getElementById('saver').classList.contains('hidden')) // Nothing to draw under the screensaver
+			bg.frame(s, ctx, dt, now / 1000);
+		requestAnimationFrame(frame);
+	};
+	requestAnimationFrame(frame);
 }
 
 function tick() {
@@ -2211,6 +2432,8 @@ document.addEventListener('click', event => { // A click anywhere else hides the
 
 for (const event of ['mousemove', 'mousedown', 'keydown', 'wheel'])
 	document.addEventListener(event, onActivity, true);
+
+document.addEventListener('mouseover', event => heroSet(event.target)); // The banner follows the pointer too
 
 for (const event of ['mousemove', 'mousedown', 'keydown', 'wheel'])
 	document.addEventListener(event, () => flash('dev-mouse'), true);

@@ -1,0 +1,37 @@
+/* acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv) */
+/* themes/ansi.css - ANSI / BBS: ANSI art scrolling behind BBS menu boxes in the 16 CGA colours */
+
+:root { --bg: #000000; --glass: #0000aa; --glass-hi: #0000aa; --line: #55ffff; --text: #ffffff; --muted: #aaaaaa; --a1: #55ffff; --a2: #ff55ff; }
+
+html, body { font-family: 'VT323', monospace; font-weight: 400; }
+html { background: #000000; }
+#bg { display: none; }
+body::before { display: none; }
+
+svg.icon, .t-stream .icon, .t-arcade .icon, .t-social .icon, .t-search .icon, .t-desktop .icon, .grid .tile .noart .icon { stroke: #ffff55 !important; filter: none !important; }
+#title .icon { stroke: #ff55ff !important; }
+
+#title span { font-family: 'Press Start 2P', monospace; font-size: 4.4vh; letter-spacing: 0; background: none; color: #ffff55; text-shadow: 0.5vh 0.5vh 0 #aa0000; }
+#brand small { font-family: 'VT323', monospace; font-size: 2.4vh; letter-spacing: 0.6vh; color: #55ffff; margin-top: 1.2vh; }
+#devices { border-radius: 0; background: #000000; border: 0.4vh double #aaaaaa; }
+#time, #weather-temp { font-family: 'VT323', monospace; color: #55ffff; text-shadow: none; }
+#time { font-size: 8vh; }
+#date { color: #aaaaaa; font-size: 2.8vh; }
+
+/* Menu boxes: blue with a double line border, the way BBS menus were drawn */
+#home-search, .tile, .tab, .pill, #back { border-radius: 0 !important; border: 0.5vh double #55ffff !important; background: #0000aa !important; color: #ffffff; box-shadow: 0.8vh 0.8vh 0 #000000 !important; }
+#home-search { font-size: 3.4vh; }
+#home-search::before { content: '['; color: #55ffff; }
+#home-search::after { content: ']'; color: #55ffff; }
+.tile:hover, .tab:hover, .pill:hover { transform: none; }
+.tile .label { font-size: 4.4vh; font-weight: 400; color: #ffffff; text-transform: uppercase; }
+.tile.big:hover .label { background: none; color: #ffff55; }
+.grid .tile .label { font-size: 3vh; }
+.grid .tile img, .grid .tile .noart, .grid .tile .brand { background: #000000; image-rendering: pixelated; }
+.tab.active, .pill.active, .pill.primary { background: #aa00aa !important; color: #ffff55 !important; }
+.settings-note { color: #aaaaaa; }
+
+/* Focus is the red bar with yellow text */
+.pad-focus { outline: none !important; background: #aa0000 !important; border-color: #ffff55 !important; color: #ffff55 !important; }
+.pad-focus .label { color: #ffff55 !important; }
+.tile.pad-focus { transform: none; }

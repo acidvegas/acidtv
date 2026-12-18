@@ -3,3 +3,4 @@ config.json
 settings.json
 /logos/
 __pycache__/
+/cache/

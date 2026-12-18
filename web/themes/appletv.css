@@ -1,0 +1,53 @@
+/* acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv) */
+/* themes/appletv.css - Apple TV style: a big banner for the highlighted tile, a row of rounded app icons, frosted glass, clean type */
+
+:root { --bg: #000000; --glass: rgba(255, 255, 255, 0.1); --glass-hi: rgba(255, 255, 255, 0.18); --line: transparent; --text: #f5f5f7; --muted: rgba(235, 235, 245, 0.6); }
+
+html, body { font-family: 'Inter', sans-serif; }
+html { background: #000000; }
+#bg { display: none; }
+body::before { background: linear-gradient(to bottom, rgba(0, 0, 0, 0.35), transparent 20%, transparent 55%, rgba(0, 0, 0, 0.85)); }
+
+#title .icon { stroke: #ffffff; filter: none; }
+#title span { font-family: 'Inter', sans-serif; font-weight: 700; letter-spacing: 0; background: none; color: #ffffff; }
+#brand small { font-family: 'Inter', sans-serif; letter-spacing: 0.3vh; color: var(--muted); }
+#devices { background: rgba(255, 255, 255, 0.08); backdrop-filter: blur(20px); }
+#time, #weather-temp { font-family: 'Inter', sans-serif; font-weight: 600; text-shadow: none; }
+
+/* The banner: the highlighted tile's art on the right of a wash of its colour, its name and what is in it on the left */
+body:has(#view-home:not(.hidden)) #hero { display: block; position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+#hero-art { position: absolute; inset: 0; background: var(--hero-art) right 10vw top 24vh / auto 30vh no-repeat, radial-gradient(ellipse at 75% 35%, color-mix(in srgb, var(--hero-color) 55%, #000000), color-mix(in srgb, var(--hero-color) 18%, #000000) 45%, #000000 80%); transition: background 0.5s; }
+#hero-text { position: absolute; left: 6vw; top: 24vh; max-width: 62vw; }
+#hero-title { font-size: 10vh; font-weight: 800; letter-spacing: -0.2vh; line-height: 1; color: #ffffff; text-shadow: 0 0.5vh 4vh rgba(0, 0, 0, 0.5); }
+#hero-sub { margin-top: 2vh; font-size: 2.8vh; font-weight: 500; color: rgba(255, 255, 255, 0.75); }
+
+#view-home:not(.hidden) { justify-content: flex-end; align-items: flex-start; gap: 3vh; padding: 0 2vw 6vh; }
+#home-search { align-self: flex-start; width: auto; height: 7vh; padding: 0 2.4vw; border: none; border-radius: 3.5vh; background: rgba(255, 255, 255, 0.12); backdrop-filter: blur(20px); font-size: 2.6vh; color: var(--text); }
+#home-search .icon { stroke: #ffffff; width: 3.4vh; height: 3.4vh; }
+#home-search:hover { transform: none; background: rgba(255, 255, 255, 0.22); box-shadow: none; }
+
+.row { justify-content: flex-start; gap: 2.4vw; }
+.tile { border: none; background: #1c1c1e; transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.25s; }
+.tile:hover { transform: scale(1.08); background: #2c2c2e; box-shadow: 0 3vh 6vh rgba(0, 0, 0, 0.7); }
+.tile.big { position: relative; width: 17vw; height: 9.6vw; border-radius: 2vh; background: linear-gradient(160deg, var(--a2), var(--a1)); overflow: visible; }
+.tile.big:hover { background: linear-gradient(160deg, var(--a2), var(--a1)); transform: scale(1.12); }
+.tile.big .icon { width: 9vh; height: 9vh; stroke: #ffffff; stroke-width: 1.6; filter: drop-shadow(0 0.4vh 1vh rgba(0, 0, 0, 0.3)); }
+.tile.big:hover .icon { transform: none; }
+.tile.big .label { position: absolute; top: calc(100% + 2vh); font-size: 2.6vh; font-weight: 600; opacity: 0; transition: opacity 0.2s; }
+.tile.big:hover .label, .tile.big.pad-focus .label { opacity: 1; background: none; color: #ffffff; }
+
+.tabs .tab, #settings-tabs .tab { border: none; border-radius: 3vh; background: transparent; color: var(--muted); }
+.tab.active { background: rgba(255, 255, 255, 0.16); color: #ffffff; box-shadow: none; }
+.pill { border: none; background: rgba(255, 255, 255, 0.1); }
+.pill.active, .pill.primary { background: rgba(255, 255, 255, 0.85); color: #000000; }
+
+.grid .tile { border-radius: 1.6vh; background: #1c1c1e; }
+.grid .tile:hover { transform: scale(1.06); background: #2c2c2e; }
+.grid .tile img, .grid .tile .noart, .grid .tile .brand { background: #2c2c2e; }
+
+/* Focus is a lift and a shadow, buttons turn white */
+.pad-focus { outline: none !important; box-shadow: 0 3vh 6vh rgba(0, 0, 0, 0.75) !important; }
+.tile.pad-focus { transform: scale(1.1); }
+.tile.big.pad-focus { transform: scale(1.14); }
+.pill.pad-focus, .tab.pad-focus, #back.pad-focus, #home-search.pad-focus { background: #ffffff !important; color: #000000 !important; }
+#home-search.pad-focus .icon { stroke: #000000; }

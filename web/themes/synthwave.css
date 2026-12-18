@@ -1,0 +1,33 @@
+/* acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv) */
+/* themes/synthwave.css - Synthwave: a striped sun over a neon grid, chrome type and hot pink and cyan outlines */
+
+:root { --bg: #07001a; --glass: rgba(20, 0, 40, 0.6); --glass-hi: rgba(50, 0, 80, 0.75); --line: rgba(255, 43, 214, 0.5); --text: #ffffff; --muted: #ff9ce6; --pink: #ff2bd6; --cyan: #00f0ff; }
+
+#bg { display: none; }
+body::before { display: none; }
+
+#title .icon { stroke: var(--cyan); filter: drop-shadow(0 0 1.2vh var(--cyan)); }
+#title span { font-family: 'Audiowide', sans-serif; font-weight: 400; letter-spacing: 0.4vh; background: linear-gradient(180deg, #ffffff 0%, #9fe8ff 45%, #3a1c71 50%, #ff7bd5 75%, #ffffff 100%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 1vh rgba(255, 43, 214, 0.8)); }
+#brand small { font-family: 'Audiowide', sans-serif; letter-spacing: 0.9vh; color: var(--cyan); text-shadow: 0 0 1vh var(--cyan); }
+#devices { background: var(--glass); border-color: var(--line); }
+#time { font-family: 'Audiowide', sans-serif; color: #ffffff; text-shadow: 0 0 1vh var(--pink), 0 0 3vh var(--pink); }
+#weather-temp { font-family: 'Audiowide', sans-serif; text-shadow: 0 0 1vh var(--cyan); }
+#date, #weather-desc { color: var(--muted); }
+
+#home-search { background: linear-gradient(var(--glass), var(--glass)) padding-box, linear-gradient(90deg, var(--cyan), var(--pink)) border-box; color: #ffffff; }
+#home-search .icon { stroke: var(--cyan); }
+
+.tile { background: linear-gradient(var(--glass), var(--glass)) padding-box, linear-gradient(135deg, var(--cyan), var(--pink)) border-box; }
+.tile:hover { background: linear-gradient(var(--glass-hi), var(--glass-hi)) padding-box, linear-gradient(135deg, var(--cyan), var(--pink)) border-box; box-shadow: 0 0 3vh var(--pink), 0 0 6vh rgba(0, 240, 255, 0.35); }
+.tile.big { border-radius: 0.8vh; height: 40vh; }
+.tile.big .icon { stroke: #ffffff; filter: drop-shadow(0 0 1vh var(--pink)) drop-shadow(0 0 2.5vh var(--pink)); }
+.tile .label { font-family: 'Audiowide', sans-serif; font-weight: 400; text-transform: uppercase; letter-spacing: 0.4vh; }
+.tile.big:hover .label { background: none; color: #ffffff; text-shadow: 0 0 1vh var(--cyan), 0 0 2vh var(--cyan); }
+
+.tab, #settings-tabs .tab { border-color: var(--line); background: var(--glass); font-family: 'Audiowide', sans-serif; font-weight: 400; }
+.tab.active { background: linear-gradient(90deg, var(--pink), #8b2bff); box-shadow: 0 0 3vh var(--pink); }
+.pill { border-color: var(--line); background: var(--glass); }
+.pill.active, .pill.primary { background: linear-gradient(90deg, var(--pink), #8b2bff); box-shadow: 0 0 2vh var(--pink); }
+
+/* Focus is a cyan neon outline */
+.pad-focus { outline: 0.4vh solid var(--cyan) !important; outline-offset: 0.5vh; box-shadow: 0 0 2vh var(--cyan), 0 0 5vh var(--pink) !important; }

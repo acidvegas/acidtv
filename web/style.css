@@ -6,7 +6,7 @@
 @font-face { font-family: 'Bungee Shade'; src: url('fonts/bungee-shade.woff2') format('woff2'); font-display: block; }
 @font-face { font-family: 'Rubik Glitch'; src: url('fonts/rubik-glitch.woff2') format('woff2'); font-display: block; }
 @font-face { font-family: 'Press Start 2P'; src: url('fonts/press-start-2p.woff2') format('woff2'); font-display: block; }
-@font-face { font-family: 'VT323'; src: url('fonts/vt323.woff2') format('woff2'); font-display: block; }
+@font-face { font-family: 'VT323'; src: url('fonts/vt323.woff2?v=2') format('woff2'); font-display: block; } /* ?v=2: the full font replaced a saver-only subset the browser may still keep */
 @font-face { font-family: 'Audiowide'; src: url('fonts/audiowide.woff2') format('woff2'); font-display: block; }
 @font-face { font-family: 'Faster One'; src: url('fonts/faster-one.woff2') format('woff2'); font-display: block; }
 @font-face { font-family: 'Nabla'; src: url('fonts/nabla.woff2') format('woff2'); font-display: block; }
@@ -17,6 +17,7 @@
 @font-face { font-family: 'Bungee Inline'; src: url('fonts/bungee-inline.woff2') format('woff2'); font-display: block; }
 @font-face { font-family: 'Tilt Prism'; src: url('fonts/tilt-prism.woff2') format('woff2'); font-display: block; }
 @font-face { font-family: 'Outfit'; src: url('fonts/outfit.woff2') format('woff2'); font-weight: 100 900; }
+@font-face { font-family: 'Inter'; src: url('fonts/inter.woff2') format('woff2'); font-weight: 100 900; }
 
 :root { --bg: #05060b; --glass: rgba(16, 19, 32, 0.72); --glass-hi: rgba(28, 33, 54, 0.85); --line: rgba(255, 255, 255, 0.09); --text: #f3f5ff; --muted: #9aa3c7; --a1: #8ab4ff; --a2: #c8d6ff; }
 
@@ -29,6 +30,8 @@ body::before { content: ''; position: fixed; inset: 0; pointer-events: none; bac
 /* Big color glows that roam the screen while the whole layer cycles through every hue */
 #bg { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; animation: hues 45s linear infinite; will-change: filter; }
 #bg span { position: absolute; width: 75vw; height: 75vw; border-radius: 50%; will-change: transform; }
+#theme-bg { display: none; position: fixed; inset: 0; z-index: -1; width: 100vw; height: 100vh; pointer-events: none; } /* Themes with an animated background turn these on */
+#hero     { display: none; }
 #bg span:nth-child(1) { top: -35vw; left: -25vw; background: radial-gradient(circle, rgba(110, 80, 255, 0.5), transparent 62%); animation: roam-a 22s ease-in-out infinite; }
 #bg span:nth-child(2) { bottom: -40vw; right: -25vw; background: radial-gradient(circle, rgba(0, 200, 190, 0.4), transparent 62%); animation: roam-b 27s ease-in-out infinite; }
 #bg span:nth-child(3) { top: -20vw; right: -30vw; background: radial-gradient(circle, rgba(255, 70, 130, 0.32), transparent 60%); animation: roam-c 31s ease-in-out infinite; }
@@ -224,8 +227,8 @@ main  { height: 86vh; padding: 0 4vw 4vh; }
 .settings-path { flex: 1; min-width: 20vw; font-size: 2.6vh; color: var(--muted); word-break: break-all; }
 .volume { min-width: 10vw; text-align: center; font-size: 3vh; }
 .grid.settings-grid { grid-template-columns: repeat(6, 1fr); max-height: none; overflow: visible; padding: 1vh 0; }
-#settings-tabs { gap: 1.2vw; }
-#settings-tabs .tab { font-size: 2.6vh; padding: 1.4vh 1.5vw; white-space: nowrap; }
+#settings-tabs { gap: 0.8vw; }
+#settings-tabs .tab { font-size: 2.5vh; padding: 1.4vh 1vw; white-space: nowrap; }
 .tile.service { opacity: 0.45; filter: grayscale(0.8); }
 .tile.service.on { opacity: 1; filter: none; }
 .tile.service.on::after { content: '✓'; position: absolute; top: 1vh; right: 1vh; width: 3.4vh; height: 3.4vh; border-radius: 50%; display: grid; place-items: center; font-size: 2.2vh; font-weight: bold; background: #2dff8a; color: #05060b; }

@@ -1,0 +1,38 @@
+/* acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv) */
+/* themes/ps2.css - PS2 style: glowing towers in a deep blue fog behind light, airy text and glassy blue tiles */
+
+:root { --bg: #010614; --glass: rgba(40, 90, 200, 0.14); --glass-hi: rgba(80, 140, 255, 0.24); --line: rgba(140, 190, 255, 0.25); --text: #e6f0ff; --muted: #8fa9d9; --glow: #7fb2ff; }
+
+html, body { font-family: 'Outfit', sans-serif; font-weight: 300; }
+#bg { display: none; }
+body::before { background: radial-gradient(ellipse at center, transparent 50%, rgba(0, 0, 10, 0.7) 100%); }
+
+#title .icon { stroke: var(--glow); filter: drop-shadow(0 0 1.5vh var(--glow)); }
+#title span { font-family: 'Outfit', sans-serif; font-weight: 200; letter-spacing: 1.2vh; background: none; color: #ffffff; text-shadow: 0 0 2vh var(--glow); }
+#brand small { font-family: 'Outfit', sans-serif; font-weight: 300; letter-spacing: 1vh; color: var(--muted); }
+#devices { background: rgba(10, 30, 80, 0.35); border-color: var(--line); }
+#time, #weather-temp { font-family: 'Outfit', sans-serif; font-weight: 200; text-shadow: 0 0 2vh var(--glow); }
+
+#home-search { border: 1px solid var(--line); background: rgba(10, 30, 80, 0.35); font-weight: 300; letter-spacing: 0.4vh; }
+#home-search .icon { stroke: var(--glow); }
+#home-search:hover { background: var(--glass-hi); box-shadow: 0 0 4vh rgba(127, 178, 255, 0.35); }
+
+.tile { border: 1px solid var(--line); background: var(--glass); backdrop-filter: blur(4px); }
+.tile:hover { background: var(--glass-hi); box-shadow: 0 0 5vh rgba(127, 178, 255, 0.35); }
+.tile.big { border-radius: 50% / 22%; } /* Soft rounded slabs */
+.tile.big .icon { stroke: #ffffff; stroke-width: 1.2; filter: drop-shadow(0 0 2vh var(--glow)); animation: ps2-pulse 4s ease-in-out infinite; }
+.tile .label { font-weight: 300; letter-spacing: 0.6vh; text-transform: uppercase; }
+.grid .tile .label { letter-spacing: 0.15vh; text-transform: none; }
+.tile.big:hover .label { background: none; color: #ffffff; text-shadow: 0 0 2vh var(--glow); }
+@keyframes ps2-pulse { 50% { filter: drop-shadow(0 0 4vh var(--glow)) drop-shadow(0 0 1vh #ffffff); } }
+
+.tab, #settings-tabs .tab { border: 1px solid var(--line); background: rgba(10, 30, 80, 0.35); font-weight: 300; letter-spacing: 0.3vh; }
+.tab.active { background: rgba(127, 178, 255, 0.3); box-shadow: 0 0 3vh rgba(127, 178, 255, 0.45); }
+.pill { border-color: var(--line); background: rgba(10, 30, 80, 0.35); font-weight: 400; }
+.pill.active, .pill.primary { background: rgba(127, 178, 255, 0.4); box-shadow: 0 0 3vh rgba(127, 178, 255, 0.45); }
+
+.grid .tile img, .grid .tile .noart, .grid .tile .brand { background: rgba(0, 10, 40, 0.5); }
+
+/* Focus is a soft pulsing blue glow */
+.pad-focus { outline: 1px solid #ffffff !important; outline-offset: 0.4vh; box-shadow: 0 0 5vh rgba(127, 178, 255, 0.8), 0 0 1.5vh #ffffff !important; animation: ps2-focus 2.4s ease-in-out infinite; }
+@keyframes ps2-focus { 50% { outline-color: var(--glow); } }

@@ -1,0 +1,50 @@
+/* acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv) */
+/* themes/steam.css - Steam Big Picture style: dark navy, wide shelves of game art, blue accents and a glowing focus */
+
+:root { --bg: #0e141b; --glass: #1a2330; --glass-hi: #23303f; --line: rgba(255, 255, 255, 0.06); --text: #ffffff; --muted: #8b98a5; --blue: #1a9fff; }
+
+html, body { font-family: 'Inter', sans-serif; }
+html { background: linear-gradient(180deg, #1b2838 0%, #0e141b 60%); }
+#bg { display: none; }
+body::before { display: none; }
+
+header { background: linear-gradient(180deg, rgba(0, 0, 0, 0.35), transparent); }
+#title .icon { stroke: var(--blue); filter: none; }
+#title span { font-family: 'Inter', sans-serif; font-weight: 800; letter-spacing: 0.2vh; background: none; color: #ffffff; text-transform: uppercase; }
+#brand small { font-family: 'Inter', sans-serif; letter-spacing: 0.4vh; color: var(--muted); }
+#devices { background: rgba(0, 0, 0, 0.3); }
+#time, #weather-temp { font-family: 'Inter', sans-serif; font-weight: 500; text-shadow: none; }
+#time { font-size: 4.6vh; }
+
+/* The banner: the highlighted tile's art large across the top, like a game's library page */
+body:has(#view-home:not(.hidden)) #hero { display: block; position: fixed; left: 0; right: 0; top: 0; height: 64vh; z-index: -1; pointer-events: none; }
+#hero-art { position: absolute; inset: 0; background: linear-gradient(0deg, #0e141b, transparent 60%), var(--hero-art) right 6vw center / auto 36vh no-repeat, linear-gradient(120deg, color-mix(in srgb, var(--hero-color) 45%, #1b2838), #1b2838 70%); }
+#hero-text { position: absolute; left: 4vw; bottom: 8vh; }
+#hero-title { font-size: 8vh; font-weight: 800; text-transform: uppercase; color: #ffffff; }
+#hero-sub { margin-top: 1vh; font-size: 2.4vh; color: var(--muted); }
+
+#view-home:not(.hidden) { justify-content: flex-end; align-items: flex-start; gap: 2.5vh; padding-bottom: 4vh; }
+#home-search { align-self: flex-start; width: 30vw; height: 6.5vh; border: none; border-radius: 0.8vh; background: rgba(0, 0, 0, 0.35); font-size: 2.4vh; color: var(--muted); }
+#home-search .icon { stroke: var(--muted); width: 3vh; height: 3vh; }
+#home-search:hover { transform: none; background: rgba(0, 0, 0, 0.5); box-shadow: none; }
+
+.row { justify-content: flex-start; gap: 1.2vw; }
+.tile { border: none; border-radius: 0.8vh; background: var(--glass); }
+.tile:hover { transform: scale(1.03); background: var(--glass-hi); box-shadow: 0 1vh 3vh rgba(0, 0, 0, 0.6); }
+.tile.big { width: 18vw; height: 22vh; background: linear-gradient(160deg, color-mix(in srgb, var(--a1) 35%, #1a2330), #1a2330); }
+.tile.big .icon { width: 9vh; height: 9vh; stroke: #ffffff; filter: none; }
+.tile.big:hover .icon { transform: none; }
+.tile.big .label { font-size: 2.4vh; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3vh; }
+.tile.big:hover .label { background: none; color: #ffffff; }
+
+.tabs .tab, #settings-tabs .tab { border: none; border-radius: 0.6vh; background: transparent; color: var(--muted); text-transform: uppercase; letter-spacing: 0.2vh; }
+.tab.active { background: transparent; color: #ffffff; box-shadow: inset 0 -0.4vh 0 var(--blue); }
+.pill { border: none; border-radius: 0.6vh; background: var(--glass); }
+.pill.active, .pill.primary { background: var(--blue); color: #ffffff; }
+
+.grid .tile { border-radius: 0.8vh; overflow: hidden; }
+.grid .tile img, .grid .tile .noart, .grid .tile .brand { background: #0b1016; }
+
+/* Focus is a blue glow and a small grow */
+.pad-focus { outline: 0.35vh solid var(--blue) !important; outline-offset: 0; box-shadow: 0 0 4vh rgba(26, 159, 255, 0.55) !important; }
+.tile.pad-focus { transform: scale(1.06); }

@@ -1,0 +1,41 @@
+/* acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv) */
+/* themes/crt.css - Green CRT: phosphor green on black, a terminal font, scanlines, a little flicker and a dark curved edge */
+
+:root { --bg: #000800; --glass: rgba(0, 40, 0, 0.35); --glass-hi: rgba(0, 80, 0, 0.45); --line: rgba(51, 255, 102, 0.5); --text: #33ff66; --muted: #1fae45; --a1: #33ff66; --a2: #33ff66; }
+
+html, body { font-family: 'VT323', monospace; font-weight: 400; color: var(--text); text-shadow: 0 0 0.6vh rgba(51, 255, 102, 0.6); }
+html { background: radial-gradient(ellipse at center, #031a06, #000800 75%); }
+#bg { display: none; }
+body::before { z-index: 50; background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.28) 0, rgba(0, 0, 0, 0.28) 1px, transparent 1px, transparent 3px), radial-gradient(ellipse at center, transparent 60%, rgba(0, 0, 0, 0.85) 100%); animation: crt-flicker 0.15s infinite; }
+@keyframes crt-flicker { 50% { opacity: 0.92; } }
+main, header { filter: blur(0.2px); }
+
+svg.icon, .t-stream .icon, .t-arcade .icon, .t-social .icon, .t-search .icon, .t-desktop .icon, #title .icon, #weather .icon, .grid .tile .noart .icon { stroke: var(--text) !important; filter: drop-shadow(0 0 0.6vh rgba(51, 255, 102, 0.7)); }
+.dev .icon { opacity: 0.35; }
+.dev.ok .icon { opacity: 1; }
+img { filter: grayscale(1) sepia(1) hue-rotate(70deg) saturate(4) brightness(0.85); } /* Pictures in green */
+
+#title span { font-family: 'VT323', monospace; font-size: 7vh; letter-spacing: 0.3vh; background: none; color: var(--text); }
+#title span::after { content: '_'; animation: crt-cursor 1s steps(1) infinite; }
+@keyframes crt-cursor { 50% { opacity: 0; } }
+#brand small { font-family: 'VT323', monospace; font-size: 2.4vh; color: var(--muted); }
+#devices { border-radius: 0; background: transparent; border: 1px solid var(--line); }
+#time, #weather-temp { font-family: 'VT323', monospace; color: var(--text); text-shadow: 0 0 1vh rgba(51, 255, 102, 0.7); }
+#time { font-size: 8vh; }
+#date, #weather-desc, .settings-note { color: var(--muted); font-size: 2.8vh; }
+
+#home-search, .tile, .tab, .pill, #back { border-radius: 0 !important; border: 1px solid var(--line) !important; background: transparent !important; color: var(--text); box-shadow: none !important; }
+#home-search { font-size: 3.4vh; }
+#home-search::before { content: 'C:\\> '; }
+.tile:hover, .tab:hover, .pill:hover { transform: none; }
+.tile .label { font-size: 4.4vh; font-weight: 400; text-transform: uppercase; }
+.tile.big:hover .label { background: none; color: var(--text); }
+.grid .tile .label { font-size: 3vh; }
+.grid .tile img, .grid .tile .noart, .grid .tile .brand { background: transparent; }
+.tab.active, .pill.active, .pill.primary { background: var(--text) !important; color: #000800 !important; text-shadow: none; }
+
+/* Focus is inverse video */
+.pad-focus { outline: none !important; box-shadow: none !important; background: var(--text) !important; color: #000800 !important; text-shadow: none; }
+.pad-focus .icon { stroke: #000800 !important; filter: none; }
+.pad-focus .label { color: #000800 !important; }
+.tile.pad-focus { transform: none; }
