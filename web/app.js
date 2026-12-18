@@ -689,7 +689,7 @@ const EMPTY           = { // What an empty grid says
 };
 const PAD_KEYS        = {ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'a', NumpadEnter: 'a'}; // Keys remote.py sends for the remote's arrows and OK
 const SAVER_COLORS   = ['#00e0ff', '#8b5cff', '#ff4d8d', '#ffc371', '#00f5a0', '#ff5f6d', '#ffd200', '#4facfe'];
-const THEMES         = [['acid', 'ACID'], ['acidcyan', 'ACID cyan'], ['crt', 'Amber CRT'], ['ansi', 'ANSI / BBS'], ['appletv', 'Apple TV style'], ['googletv', 'Google TV style'], ['pinkdark', 'Kawaii pink'], ['oled', 'OLED black'], ['ps2', 'PS2 style'], ['roku', 'Roku style'], ['steam', 'Steam Big Picture style'], ['synthwave', 'Synthwave'], ['xbox', 'Xbox style']]; // In ABC order
+const THEMES         = [['acid', 'ACID'], ['acidcyan', 'ACID cyan'], ['ansi', 'ANSI / BBS'], ['appletv', 'Apple TV'], ['crt', 'CRT'], ['googletv', 'Google TV'], ['pinkdark', 'Kawaii'], ['oled', 'OLED'], ['ps2', 'PS2'], ['roku', 'Roku'], ['steam', 'Steam'], ['synthwave', 'Synthwave'], ['xbox', 'Xbox']]; // In ABC order
 const THEME_BG       = { // Animated backgrounds drawn on #theme-bg: init(s) once, frame(s, ctx, dt, t) every frame
 	synthwave: {
 		init(s) {
@@ -902,7 +902,7 @@ const THEME_BG       = { // Animated backgrounds drawn on #theme-bg: init(s) onc
 			ctx.fillRect(0, 0, s.w, s.h);
 			ctx.globalCompositeOperation = 'lighter';
 			for (const cloud of s.clouds) {
-				cloud.x = (cloud.x + cloud.v * dt + 1.5) % 2 - 0.5;
+				cloud.x = ((cloud.x + cloud.v * dt + 0.5) % 2 + 2) % 2 - 0.5; // Drifts either way, wrapping half a screen past each edge
 				const x = cloud.x * s.w, y = (cloud.y + Math.sin(t * 0.07 + cloud.r * 9) * 0.04) * s.h, r = cloud.r * s.w * (1 + Math.sin(t * 0.11 + cloud.y * 7) * 0.08);
 				const g = ctx.createRadialGradient(x, y, 0, x, y, r);
 				g.addColorStop(0, `rgba(${cloud.hue}, 0.22)`);
@@ -940,9 +940,9 @@ const THEME_BG       = { // Animated backgrounds drawn on #theme-bg: init(s) onc
 	},
 };
 
-SAVER_MODES.bbs = { // The ANSI theme's screensaver: the same art at full brightness, naming each piece
+SAVER_MODES.bbs = { // The ANSI theme's screensaver: a fresh random piece from 16colo.rs each time, at full brightness, naming each piece
 	init(s) {
-		s.scroller = ansiScroller();
+		s.scroller = ansiScroller(true);
 	},
 	frame(s, ctx, dt) {
 		ctx.fillStyle = '#000000';
@@ -958,47 +958,78 @@ function actionName(action) {
 	return action.startsWith('tile:') ? `Open ${items[action.slice(5)] ? items[action.slice(5)].name : action.slice(5)}` : ACTION_NAMES[action] || action;
 }
 
-function ansiScroller() { // ANSI art from api/ansi, one piece after another scrolling up like a BBS
-	const s = {strips: [], list: [], asked: -1e9, loading: false};
-	s.draw  = (ctx, w, h, dt, alpha, credit) => {
+function ansiScroller(online) { // ANSI art one piece after another scrolling like a BBS: the cached art, or with online a fresh random piece from 16colo.rs each time; sometimes two side by side going opposite ways
+	const s = {lanes: null, list: [], queue: [], first: null, asked: -1e9, fetching: false, ending: false};
+	const pick = waiting => { // ACiD Trip's slices first behind the tiles, then the next random piece, then any cached one
+		if (s.first.length)
+			return s.first.shift();
+		if (s.queue.length)
+			return s.queue.shift();
+		return online && waiting ? null : s.list[Math.floor(Math.random() * s.list.length)]; // Online waits for the next random piece while there is still art on screen
+	};
+	s.draw = (ctx, w, h, dt, alpha, credit) => {
 		if (!s.list.length && performance.now() - s.asked > 10000) { // Ask again while the first pack downloads
 			s.asked = performance.now();
 			fetch('api/ansi').then(res => res.json()).then(data => s.list = data.pieces).catch(() => {});
 		}
-		const last = s.strips[s.strips.length - 1];
-		if (!s.loading && s.list.length && (!last || last.top + last.height < h * 1.5)) {
-			s.first     = s.first || s.list.filter(piece => piece.pack === 'blocktronics_acid_trip' && piece.file.startsWith('we-ACiDTrip')).sort((a, b) => a.file.localeCompare(b.file)); // The long ACiD Trip scroller plays first, its slices in order
-			const piece = s.first.length ? s.first.shift() : s.list[Math.floor(Math.random() * s.list.length)];
-			const img   = new Image();
-			s.loading   = true;
-			img.onload  = () => {
-				const end = s.strips.length ? s.strips[s.strips.length - 1] : null;
-				s.strips.push({img, piece, top: end ? end.top + end.height + h * 0.06 : 0, height: img.naturalHeight * w / img.naturalWidth});
-				s.loading = false;
-			};
-			img.onerror = () => s.loading = false;
-			img.src     = piece.url;
+		if (online && !s.fetching && s.queue.length < 3) { // Keep the next random pieces coming
+			s.fetching = true;
+			fetch('api/ansi/random').then(res => res.json()).then(data => s.queue.push(...data.pieces)).catch(() => {}).finally(() => s.fetching = false);
 		}
-		for (const strip of s.strips)
-			strip.top -= h * 0.2 * dt;
-		s.strips = s.strips.filter(strip => strip.top + strip.height > 0);
+		if (!s.lanes && (s.list.length || s.queue.length)) { // One piece across the screen, or now and then two halves, the left going up and the right coming down
+			s.first = s.first || (online ? [] : s.list.filter(piece => piece.pack === 'blocktronics_acid_trip' && piece.file.startsWith('we-ACiDTrip')).sort((a, b) => a.file.localeCompare(b.file)));
+			s.lanes = !s.first.length && Math.random() < 0.35 ? [{x: 0, width: w / 2, dir: -1, strips: []}, {x: w / 2, width: w / 2, dir: 1, strips: []}] : [{x: 0, width: w, dir: -1, strips: []}];
+			s.until = performance.now() + 120000 + Math.random() * 120000;
+		}
+		if (s.lanes && !s.first.length && performance.now() > s.until) // Every few minutes let the art run out, then pick one or two lanes again
+			s.ending = true;
+		if (s.ending && s.lanes.every(lane => !lane.strips.length && !lane.loading)) {
+			s.lanes  = null;
+			s.ending = false;
+		}
 		ctx.imageSmoothingEnabled = false; // Keep the blocks sharp
-		ctx.globalAlpha = alpha;
-		for (const strip of s.strips)
-			ctx.drawImage(strip.img, 0, strip.top, w, strip.height);
-		ctx.globalAlpha = 1;
-		if (!credit)
-			return;
-		const shown = s.strips.find(strip => strip.top < h * 0.6 && strip.top + strip.height > h * 0.4);
-		const text  = shown ? `${shown.piece.file.replace(/\.part\d+$/, '')}  -  ${shown.piece.pack}  -  16colo.rs` : s.list.length ? '' : 'Downloading ANSI art from 16colo.rs...';
-		if (!text)
-			return;
-		ctx.font = `${Math.round(h * 0.035)}px VT323, monospace`;
-		const width = ctx.measureText(text).width;
-		ctx.fillStyle = '#000000';
-		ctx.fillRect(w - width - h * 0.05, h * 0.92, width + h * 0.03, h * 0.05);
-		ctx.fillStyle = '#55ffff';
-		ctx.fillText(text, w - width - h * 0.035, h * 0.957);
+		for (const lane of s.lanes || []) {
+			const last  = lane.strips[lane.strips.length - 1];
+			const needs = !s.ending && (!last || (lane.dir < 0 ? last.top + last.height < h * 1.5 : last.top > -h * 0.5));
+			if (!lane.loading && needs) {
+				const piece = pick(last && (lane.dir < 0 ? last.top + last.height > h : last.top < 0));
+				if (piece) {
+					const img    = new Image();
+					lane.loading = true;
+					img.onload   = () => {
+						const end = lane.strips[lane.strips.length - 1], height = img.naturalHeight * lane.width / img.naturalWidth;
+						lane.strips.push({img, piece, height, top: lane.dir < 0 ? (end ? end.top + end.height + h * 0.06 : 0) : (end ? end.top - height - h * 0.06 : 0)});
+						lane.loading = false;
+					};
+					img.onerror = () => lane.loading = false;
+					img.src     = piece.url;
+				}
+			}
+			for (const strip of lane.strips)
+				strip.top += lane.dir * h * 0.2 * dt;
+			lane.strips = lane.strips.filter(strip => lane.dir < 0 ? strip.top + strip.height > 0 : strip.top < h);
+			ctx.globalAlpha = alpha;
+			for (const strip of lane.strips)
+				ctx.drawImage(strip.img, lane.x, strip.top, lane.width, strip.height);
+			ctx.globalAlpha = 1;
+			if (!credit)
+				continue;
+			const shown = lane.strips.find(strip => strip.top < h * 0.6 && strip.top + strip.height > h * 0.4);
+			const text  = shown ? `${shown.piece.file.replace(/\.part\d+$/, '')}  -  ${shown.piece.pack}  -  16colo.rs` : '';
+			if (!text)
+				continue;
+			ctx.font = `${Math.round(h * 0.03)}px VT323, monospace`;
+			const width = ctx.measureText(text).width, right = lane.x + lane.width;
+			ctx.fillStyle = '#000000';
+			ctx.fillRect(right - width - h * 0.05, h * 0.92, width + h * 0.03, h * 0.05);
+			ctx.fillStyle = '#55ffff';
+			ctx.fillText(text, right - width - h * 0.035, h * 0.955);
+		}
+		if (credit && !s.list.length && !s.queue.length) {
+			ctx.font      = `${Math.round(h * 0.035)}px VT323, monospace`;
+			ctx.fillStyle = '#55ffff';
+			ctx.fillText('Downloading ANSI art from 16colo.rs...', h * 0.05, h * 0.955);
+		}
 	};
 	return s;
 }

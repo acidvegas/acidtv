@@ -168,49 +168,49 @@ CACHE         = {} # name -> (time, value) for things that are slow to rebuild
 def ansi_fetch():
 	'''Download one pack of ANSI art renders from 16colo.rs: Blocktronics ACiD Trip first, then a random Blocktronics pack or a random pack from any year'''
 
-	def get(path: str) -> bytes:
-		with urllib.request.urlopen(urllib.request.Request(ANSI_SITE + path, headers={'User-Agent': USER_AGENT}), timeout=15) as response:
-			return response.read()
-
-	def packs(path: str) -> list:
-		return sorted(set(re.findall(r'href="/pack/([\w.-]+)/?"', get(path).decode(errors='replace'))))
-
 	try:
-		if not list((ANSI_DIR / 'blocktronics_acid_trip').glob('we-ACiDTrip.*')): # The pack with the long scroller first, it plays before anything else
-			pack = 'blocktronics_acid_trip'
-		elif secrets.randbelow(2):
-			pack = secrets.choice(packs('/group/blocktronics'))
-		else:
-			year  = 1990 + secrets.randbelow(time.localtime().tm_year - 1990)
-			pages = [int(page) for page in re.findall(rf'href="/year/{year}/(\d+)"', get(f'/year/{year}/').decode(errors='replace'))]
-			pack  = secrets.choice(packs(f'/year/{year}/{secrets.choice(pages) if pages else ""}'))
-		files  = sorted(set(re.findall(rf'href="/pack/{re.escape(pack)}/([^"/]+\.ans)"', get(f'/pack/{pack}/').decode(errors='replace'), re.I)))
-		folder = ANSI_DIR / pack
-		folder.mkdir(parents=True, exist_ok=True)
+		pack  = 'blocktronics_acid_trip' if not list((ANSI_DIR / 'blocktronics_acid_trip').glob('we-ACiDTrip.*')) else ansi_random_pack() # The pack with the long scroller first, it plays before anything else
+		files = ansi_files(pack)
 		for name in files[:120]:
-			target = folder / f'{urllib.parse.unquote(name)}.png'
-			if target.exists() or list(folder.glob(f'{glob.escape(target.stem)}.part*.png')):
-				continue
-			data = get(f'/pack/{pack}/x1/{name}.png')
-			if data[:8] != b'\x89PNG\r\n\x1a\n':
-				continue
-			if int.from_bytes(data[20:24], 'big') <= 8000:
-				target.write_bytes(data)
-			else: # Browsers can not draw renders this tall, keep it as slices that play in order
-				for number, part in enumerate(png_slices(data, 8000), 1):
-					(folder / f'{target.stem}.part{number:02}.png').write_bytes(part)
-			time.sleep(0.3)
+			if ansi_save(pack, name):
+				time.sleep(0.3)
 		logging.info(f'ansi: {len(files)} pieces from {pack}')
-		pieces = sorted(ANSI_DIR.glob('*/*.png'), key=lambda path: path.stat().st_mtime)
-		for old in pieces[:max(0, len(pieces) - ANSI_KEEP)]:
-			old.unlink()
-		for empty in ANSI_DIR.iterdir():
-			if empty.is_dir() and not any(empty.iterdir()):
-				empty.rmdir()
+		ansi_prune()
 	except (OSError, ValueError, IndexError) as e:
 		logging.warning(f'ansi: could not fetch art: {e}')
 	finally:
 		ANSI['fetching'] = False
+
+
+def ansi_files(pack: str) -> list:
+	'''
+	List the ANSI files in a 16colo.rs pack
+
+	:param pack: pack name
+	'''
+
+	return sorted(set(re.findall(rf'href="/pack/{re.escape(pack)}/([^"/]+\.ans)"', ansi_get(f'/pack/{pack}/').decode(errors='replace'), re.I)))
+
+
+def ansi_get(path: str) -> bytes:
+	'''
+	GET a page or render from 16colo.rs
+
+	:param path: path on the site
+	'''
+
+	with urllib.request.urlopen(urllib.request.Request(ANSI_SITE + path, headers={'User-Agent': USER_AGENT}), timeout=15) as response:
+		return response.read()
+
+
+def ansi_piece(path: Path) -> dict:
+	'''
+	Describe a cached render for the page
+
+	:param path: render in the cache
+	'''
+
+	return {'url': f'/ansi/{urllib.parse.quote(path.parent.name)}/{urllib.parse.quote(path.name)}', 'pack': path.parent.name, 'file': path.stem}
 
 
 def ansi_pieces() -> list:
@@ -222,7 +222,86 @@ def ansi_pieces() -> list:
 		ANSI['fetching'] = True
 		threading.Thread(target=ansi_fetch, daemon=True).start()
 
-	return [{'url': f'/ansi/{urllib.parse.quote(path.parent.name)}/{urllib.parse.quote(path.name)}', 'pack': path.parent.name, 'file': path.stem} for path in pieces]
+	return [ansi_piece(path) for path in pieces]
+
+
+def ansi_prune():
+	'''Keep the cache at ANSI_KEEP renders, the oldest go first'''
+
+	pieces = sorted(ANSI_DIR.glob('*/*.png'), key=lambda path: path.stat().st_mtime)
+
+	for old in pieces[:max(0, len(pieces) - ANSI_KEEP)]:
+		old.unlink()
+
+	for empty in ANSI_DIR.iterdir():
+		if empty.is_dir() and not any(empty.iterdir()):
+			empty.rmdir()
+
+
+def ansi_random() -> list:
+	'''Fetch one random piece from anywhere on 16colo.rs for the screensaver, as its pieces (several for a very long one), or [] when that fails'''
+
+	try:
+		for _ in range(3): # Some packs hold no ANSI files, try a few
+			pack  = ansi_random_pack()
+			files = ansi_files(pack)
+			if files:
+				break
+		else:
+			return []
+		name   = secrets.choice(files)
+		target = ANSI_DIR / pack / f'{urllib.parse.unquote(name)}.png'
+		ansi_save(pack, name)
+		ansi_prune()
+		return [ansi_piece(path) for path in sorted([target] if target.exists() else (ANSI_DIR / pack).glob(f'{glob.escape(target.stem)}.part*.png'))]
+	except (OSError, ValueError, IndexError) as e:
+		logging.warning(f'ansi: could not fetch a random piece: {e}')
+		return []
+
+
+def ansi_random_pack() -> str:
+	'''Pick a random Blocktronics pack, or a random pack from a random year'''
+
+	def packs(path: str) -> list:
+		return sorted(set(re.findall(r'href="/pack/([\w.-]+)/?"', ansi_get(path).decode(errors='replace'))))
+
+	if secrets.randbelow(2):
+		return secrets.choice(packs('/group/blocktronics'))
+
+	year  = 1990 + secrets.randbelow(time.localtime().tm_year - 1990)
+	pages = [int(page) for page in re.findall(rf'href="/year/{year}/(\d+)"', ansi_get(f'/year/{year}/').decode(errors='replace'))]
+
+	return secrets.choice(packs(f'/year/{year}/{secrets.choice(pages) if pages else ""}'))
+
+
+def ansi_save(pack: str, name: str) -> bool:
+	'''
+	Download one render into the cache, very tall ones as slices browsers can draw, return whether anything was downloaded
+
+	:param pack: pack name
+	:param name: file in the pack, as linked
+	'''
+
+	folder = ANSI_DIR / pack
+	target = folder / f'{urllib.parse.unquote(name)}.png'
+
+	if target.exists() or list(folder.glob(f'{glob.escape(target.stem)}.part*.png')):
+		return False
+
+	data = ansi_get(f'/pack/{pack}/x1/{name}.png')
+
+	if data[:8] != b'\x89PNG\r\n\x1a\n':
+		return False
+
+	folder.mkdir(parents=True, exist_ok=True)
+
+	if int.from_bytes(data[20:24], 'big') <= 8000:
+		target.write_bytes(data)
+	else: # Browsers can not draw renders this tall, keep it as slices that play in order
+		for number, part in enumerate(png_slices(data, 8000), 1):
+			(folder / f'{target.stem}.part{number:02}.png').write_bytes(part)
+
+	return True
 
 
 def browse(where: str) -> dict:
@@ -1255,6 +1334,9 @@ async def route(method: str, path: str, headers: dict, body: bytes) -> tuple:
 				if target.is_file():
 					return 200, 'image/png', await asyncio.to_thread(target.read_bytes), 'Cache-Control: max-age=86400\r\n'
 			return fail(404, 'not found')
+
+		if path == '/api/ansi/random': # A fresh random piece from 16colo.rs for the screensaver
+			return 200, 'application/json', json.dumps({'pieces': await asyncio.to_thread(ansi_random)}).encode()
 
 		if path == '/api/ansi':
 			return 200, 'application/json', json.dumps({'pieces': await asyncio.to_thread(ansi_pieces), 'fetching': ANSI['fetching']}).encode()
