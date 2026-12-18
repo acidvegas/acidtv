@@ -1,53 +1,51 @@
 /* acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv) */
-/* themes/appletv.css - Apple TV style: a big banner for the highlighted tile, a row of rounded app icons, frosted glass, clean type */
+/* themes/appletv.css - Apple TV style: tvOS, a full screen top shelf over a grid of rounded glass app icons, the highlighted one lifts with its name under it */
 
-:root { --bg: #000000; --glass: rgba(255, 255, 255, 0.1); --glass-hi: rgba(255, 255, 255, 0.18); --line: transparent; --text: #f5f5f7; --muted: rgba(235, 235, 245, 0.6); }
+:root { --bg: #000000; --glass: rgba(255, 255, 255, 0.14); --glass-hi: rgba(255, 255, 255, 0.24); --line: transparent; --text: #ffffff; --muted: rgba(235, 235, 245, 0.65); }
 
 html, body { font-family: 'Inter', sans-serif; }
-html { background: #000000; }
 #bg { display: none; }
-body::before { background: linear-gradient(to bottom, rgba(0, 0, 0, 0.35), transparent 20%, transparent 55%, rgba(0, 0, 0, 0.85)); }
+body::before { display: none; }
 
-#title .icon { stroke: #ffffff; filter: none; }
-#title span { font-family: 'Inter', sans-serif; font-weight: 700; letter-spacing: 0; background: none; color: #ffffff; }
-#brand small { font-family: 'Inter', sans-serif; letter-spacing: 0.3vh; color: var(--muted); }
-#devices { background: rgba(255, 255, 255, 0.08); backdrop-filter: blur(20px); }
-#time, #weather-temp { font-family: 'Inter', sans-serif; font-weight: 600; text-shadow: none; }
+/* No logo or status bar, just a small clock */
+#title, #devices, #weather, #date { display: none !important; }
+#time { font-family: 'Inter', sans-serif; font-size: 2.6vh; font-weight: 600; text-shadow: 0 0.2vh 1vh rgba(0, 0, 0, 0.5); }
+#back { border: none; border-radius: 3vh; background: rgba(255, 255, 255, 0.16); backdrop-filter: blur(2vh); }
 
-/* The banner: the highlighted tile's art on the right of a wash of its colour, its name and what is in it on the left */
+/* The top shelf: the aerial behind everything, the highlighted game's art over it */
 body:has(#view-home:not(.hidden)) #hero { display: block; position: fixed; inset: 0; z-index: -1; pointer-events: none; }
-#hero-art { position: absolute; inset: 0; background: var(--hero-art) right 10vw top 24vh / auto 30vh no-repeat, radial-gradient(ellipse at 75% 35%, color-mix(in srgb, var(--hero-color) 55%, #000000), color-mix(in srgb, var(--hero-color) 18%, #000000) 45%, #000000 80%); transition: background 0.5s; }
-#hero-text { position: absolute; left: 6vw; top: 24vh; max-width: 62vw; }
-#hero-title { font-size: 10vh; font-weight: 800; letter-spacing: -0.2vh; line-height: 1; color: #ffffff; text-shadow: 0 0.5vh 4vh rgba(0, 0, 0, 0.5); }
-#hero-sub { margin-top: 2vh; font-size: 2.8vh; font-weight: 500; color: rgba(255, 255, 255, 0.75); }
+#hero-art { position: absolute; inset: 0; opacity: 0; transition: opacity 0.6s; }
+#hero[data-kind="art"] #hero-art { opacity: 1; background: var(--hero-art) center / cover no-repeat; }
+#hero::after { content: ''; position: absolute; inset: 0; background: linear-gradient(0deg, rgba(0, 0, 0, 0.55), transparent 45%); }
+#hero-text { position: absolute; left: 5vw; top: 18vh; z-index: 1; }
+#hero-title { font-size: 8vh; font-weight: 800; letter-spacing: -0.2vh; color: #ffffff; text-shadow: 0 0.4vh 3vh rgba(0, 0, 0, 0.5); }
+#hero-sub { margin-top: 1.4vh; font-size: 2.4vh; font-weight: 500; color: rgba(255, 255, 255, 0.85); text-shadow: 0 0.2vh 1vh rgba(0, 0, 0, 0.6); }
 
-#view-home:not(.hidden) { justify-content: flex-end; align-items: flex-start; gap: 3vh; padding: 0 2vw 6vh; }
-#home-search { align-self: flex-start; width: auto; height: 7vh; padding: 0 2.4vw; border: none; border-radius: 3.5vh; background: rgba(255, 255, 255, 0.12); backdrop-filter: blur(20px); font-size: 2.6vh; color: var(--text); }
-#home-search .icon { stroke: #ffffff; width: 3.4vh; height: 3.4vh; }
-#home-search:hover { transform: none; background: rgba(255, 255, 255, 0.22); box-shadow: none; }
-
-.row { justify-content: flex-start; gap: 2.4vw; }
-.tile { border: none; background: #1c1c1e; transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.25s; }
-.tile:hover { transform: scale(1.08); background: #2c2c2e; box-shadow: 0 3vh 6vh rgba(0, 0, 0, 0.7); }
-.tile.big { position: relative; width: 17vw; height: 9.6vw; border-radius: 2vh; background: linear-gradient(160deg, var(--a2), var(--a1)); overflow: visible; }
-.tile.big:hover { background: linear-gradient(160deg, var(--a2), var(--a1)); transform: scale(1.12); }
-.tile.big .icon { width: 9vh; height: 9vh; stroke: #ffffff; stroke-width: 1.6; filter: drop-shadow(0 0.4vh 1vh rgba(0, 0, 0, 0.3)); }
+/* One grid of app icons: Search, the sections, Settings, then every service and game */
+#view-home:not(.hidden) { display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: flex-start; gap: 3.4vh 1.6vw; padding: 50vh 4vw 6vh; overflow-y: auto; scrollbar-width: none; }
+#view-home .row, #home-apps { display: contents; }
+#home-settings { display: flex; }
+#view-home .tile, #home-search { position: relative; flex: 0 0 13.6vw; width: 13.6vw; height: 7.65vw; padding: 0; gap: 0; border: none; border-radius: 1.6vh; overflow: visible; background: rgba(255, 255, 255, 0.18); backdrop-filter: blur(2.5vh) saturate(1.4); box-shadow: inset 0 0.15vh 0 rgba(255, 255, 255, 0.35), 0 1vh 2.5vh rgba(0, 0, 0, 0.35); transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.25s; }
+#home-search { justify-content: center; font-size: 0; }
+#view-home .tile .icon, #home-search .icon { width: 5vh; height: 5vh; stroke: #ffffff !important; stroke-width: 1.6; filter: none; }
+#view-home .row .tile.big { background: linear-gradient(160deg, var(--a2), var(--a1)); }
+#home-settings { background: linear-gradient(160deg, #9a9aa0, #5b5b62) !important; }
+#home-apps .tile img, #home-apps .tile .brand, #home-apps .tile .noart { width: 100%; height: 100%; aspect-ratio: auto; border-radius: 1.6vh; object-fit: cover; }
+#home-apps .tile .brand { background: color-mix(in srgb, var(--brand, #333) 30%, #1c1c1e); }
+#home-apps .tile .brand img { width: 70%; height: 58%; object-fit: contain; filter: none; }
+#view-home .tile .label { position: absolute; top: calc(100% + 1.2vh); left: 0; right: 0; text-align: center; font-size: 2.2vh; font-weight: 600; color: #ffffff; opacity: 0; transition: opacity 0.2s; text-shadow: 0 0.2vh 1vh rgba(0, 0, 0, 0.6); }
+#view-home .tile:hover, #home-search:hover { transform: scale(1.1); box-shadow: inset 0 0.15vh 0 rgba(255, 255, 255, 0.5), 0 2.5vh 5vh rgba(0, 0, 0, 0.55); }
+#view-home .tile:hover .label, #view-home .tile.pad-focus .label { opacity: 1; background: none; color: #ffffff; }
 .tile.big:hover .icon { transform: none; }
-.tile.big .label { position: absolute; top: calc(100% + 2vh); font-size: 2.6vh; font-weight: 600; opacity: 0; transition: opacity 0.2s; }
-.tile.big:hover .label, .tile.big.pad-focus .label { opacity: 1; background: none; color: #ffffff; }
 
 .tabs .tab, #settings-tabs .tab { border: none; border-radius: 3vh; background: transparent; color: var(--muted); }
-.tab.active { background: rgba(255, 255, 255, 0.16); color: #ffffff; box-shadow: none; }
-.pill { border: none; background: rgba(255, 255, 255, 0.1); }
-.pill.active, .pill.primary { background: rgba(255, 255, 255, 0.85); color: #000000; }
+.tab.active { background: rgba(255, 255, 255, 0.2); color: #ffffff; box-shadow: none; }
+.pill { border: none; border-radius: 3vh; background: rgba(255, 255, 255, 0.14); }
+.pill.active, .pill.primary { background: #ffffff; color: #000000; }
+.grid .tile { border: none; border-radius: 1.6vh; background: rgba(255, 255, 255, 0.1); }
+.grid .tile:hover { transform: scale(1.06); }
 
-.grid .tile { border-radius: 1.6vh; background: #1c1c1e; }
-.grid .tile:hover { transform: scale(1.06); background: #2c2c2e; }
-.grid .tile img, .grid .tile .noart, .grid .tile .brand { background: #2c2c2e; }
-
-/* Focus is a lift and a shadow, buttons turn white */
-.pad-focus { outline: none !important; box-shadow: 0 3vh 6vh rgba(0, 0, 0, 0.75) !important; }
-.tile.pad-focus { transform: scale(1.1); }
-.tile.big.pad-focus { transform: scale(1.14); }
-.pill.pad-focus, .tab.pad-focus, #back.pad-focus, #home-search.pad-focus { background: #ffffff !important; color: #000000 !important; }
-#home-search.pad-focus .icon { stroke: #000000; }
+/* Focus is the lift, a shine on the edge and a deeper shadow; buttons turn white */
+.pad-focus { outline: none !important; box-shadow: inset 0 0.2vh 0 rgba(255, 255, 255, 0.6), 0 3vh 6vh rgba(0, 0, 0, 0.65) !important; }
+.tile.pad-focus, #home-search.pad-focus { transform: scale(1.12); }
+.pill.pad-focus, .tab.pad-focus, #back.pad-focus { background: #ffffff !important; color: #000000 !important; }

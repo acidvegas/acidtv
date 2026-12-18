@@ -1,49 +1,57 @@
 /* acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv) */
-/* themes/xbox.css - Xbox style: big square-cornered colour tiles on dark gray, green accents, a thick white focus border */
+/* themes/xbox.css - Xbox style: the dashboard, a big wallpaper or the highlighted game's art behind a row of small square tiles and a row of wide cards */
 
-:root { --bg: #101010; --glass: #262626; --glass-hi: #333333; --line: transparent; --text: #ffffff; --muted: #b3b3b3; --green: #107c10; --green-hi: #2ca52c; }
+:root { --bg: #071807; --glass: rgba(0, 0, 0, 0.45); --glass-hi: rgba(0, 0, 0, 0.6); --line: transparent; --text: #ffffff; --muted: #c8c8c8; --green: #107c10; --green-hi: #2ca52c; }
 
 html, body { font-family: 'Inter', sans-serif; }
-html { background: radial-gradient(ellipse at 20% 0%, rgba(16, 124, 16, 0.28), transparent 55%), #101010; }
 #bg { display: none; }
 body::before { display: none; }
 
-#title .icon { stroke: var(--green-hi); filter: none; }
-#title span { font-family: 'Inter', sans-serif; font-weight: 700; letter-spacing: 0; background: none; color: #ffffff; }
-#brand small { font-family: 'Inter', sans-serif; letter-spacing: 0.2vh; color: var(--green-hi); }
-#devices { border-radius: 0.6vh; background: #1f1f1f; }
-#time, #weather-temp { font-family: 'Inter', sans-serif; font-weight: 600; text-shadow: none; }
-#time { font-size: 4.6vh; }
+/* Gamertag top left, the icon row centred, the time top right */
+header { height: 11vh; padding: 0 2.2vw; }
+#title { gap: 0.8vw; }
+#title .icon { width: 4.6vh; height: 4.6vh; padding: 0.6vh; border-radius: 50%; background: var(--green); stroke: #ffffff; stroke-width: 1.8; filter: none; }
+#title span { font-family: 'Inter', sans-serif; font-size: 2vh; font-weight: 600; letter-spacing: 0; background: none; color: #ffffff; }
+#brand small { font-family: 'Inter', sans-serif; font-size: 1.6vh; letter-spacing: 0.1vh; color: var(--muted); margin-top: 0.4vh; }
+#devices { position: fixed; left: 50%; top: 3vh; transform: translateX(-50%); gap: 1.6vw; padding: 0; border: none; background: none; }
+.dev .icon { width: 3vh; height: 3vh; stroke: #ffffff; opacity: 0.85; }
+#weather, #date { display: none !important; }
+#time { font-family: 'Inter', sans-serif; font-size: 2.2vh; font-weight: 500; text-shadow: none; }
+#home-search { position: fixed; left: calc(50% + 12vw); top: 2.4vh; width: 5vh; height: 5vh; padding: 0; justify-content: center; font-size: 0; gap: 0; border: none; border-radius: 50%; background: none; }
+#home-search .icon { width: 3vh; height: 3vh; stroke: #ffffff; }
+#home-search:hover { transform: none; background: rgba(255, 255, 255, 0.15); box-shadow: none; }
 
-#view-home:not(.hidden) { gap: 3vh; }
-#home-search { width: 66vw; height: 8vh; border: none; border-radius: 0.6vh; background: #262626; color: var(--muted); font-weight: 600; }
-#home-search .icon { stroke: #ffffff; }
-#home-search:hover { transform: none; background: #333333; box-shadow: none; }
+/* The highlighted game's art fills the screen, the ribbons show otherwise */
+body:has(#view-home:not(.hidden)) #hero[data-kind="art"] { display: block; position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+#hero-art { position: absolute; inset: 0; background: linear-gradient(0deg, rgba(0, 0, 0, 0.75), transparent 55%), var(--hero-art) center / cover no-repeat; }
+#hero-text { display: none; }
 
-/* A grid like the home screen pins: one big tile and three beside it */
-.row { display: grid; grid-template-columns: 2fr 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 1vw; width: 66vw; height: 46vh; align-self: center; align-items: stretch; }
-.tile { border: none; border-radius: 0.6vh; background: var(--glass); transition: none; }
-.tile:hover { transform: none; background: var(--glass-hi); box-shadow: none; }
-.tile.big { width: auto; height: auto; align-items: flex-start; justify-content: flex-end; padding: 2.4vh 1.6vw; background: color-mix(in srgb, var(--a1) 70%, #101010); }
-.tile.big:first-child { grid-row: span 2; background: var(--green); }
-.tile.big:nth-child(4) { grid-column: 2 / span 2; }
-.tile.big:hover { background: color-mix(in srgb, var(--a1) 85%, #101010); }
-.tile.big:first-child:hover { background: var(--green-hi); }
-.tile.big .icon { width: 8vh; height: 8vh; stroke: #ffffff; filter: none; margin-bottom: auto; }
-.tile.big:first-child .icon { width: 14vh; height: 14vh; }
+#view-home:not(.hidden) { justify-content: flex-end; align-items: flex-start; gap: 1.6vh; padding: 0 0.6vw 7vh; }
+#home-apps { order: 1; display: flex; gap: 0.7vw; width: 100%; max-height: none; overflow: hidden; padding: 1.2vh 0.4vw; }
+#home-apps .tile { flex: 0 0 9.4vw; height: 9.4vw; padding: 0; gap: 0; border: none; border-radius: 0.4vh; overflow: hidden; background: #1a1a1a; position: relative; }
+#home-apps .tile img, #home-apps .tile .noart, #home-apps .tile .brand { width: 100%; height: 100%; aspect-ratio: auto; object-fit: cover; }
+#home-apps .tile .brand { background: color-mix(in srgb, var(--brand, #333) 35%, #111111); }
+#home-apps .tile .brand img { width: 78%; height: 60%; object-fit: contain; filter: none; }
+#home-apps .tile[data-section="watch"] { order: 1; } /* Games first, then apps */
+#home-apps .tile .label { position: absolute; left: 0; right: 0; bottom: 0; padding: 3vh 0.6vw 0.8vh; font-size: 1.8vh; font-weight: 600; text-align: left; background: linear-gradient(0deg, rgba(0, 0, 0, 0.85), transparent); opacity: 0; }
+#home-apps .tile.pad-focus .label, #home-apps .tile:hover .label { opacity: 1; }
+#home-apps .tile:hover { transform: none; }
+
+.row { order: 2; justify-content: flex-start; gap: 0.7vw; padding: 0 0.4vw; }
+.row .tile { width: 22.6vw; height: 13vh; align-items: flex-start; justify-content: flex-end; padding: 1.4vh 1vw; gap: 0.6vh; border: none; border-radius: 0.4vh; background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(1vh); }
+.row .tile:hover { transform: none; background: rgba(0, 0, 0, 0.65); box-shadow: none; }
+.row .tile .icon { width: 4vh; height: 4vh; stroke: #ffffff; filter: none; }
 .tile.big:hover .icon { transform: none; }
-.tile.big .label { font-size: 3vh; font-weight: 600; }
+.row .tile .label { font-size: 1.9vh; font-weight: 500; }
 .tile.big:hover .label { background: none; color: #ffffff; }
 
-.tabs .tab, #settings-tabs .tab { border: none; border-radius: 0.6vh; background: transparent; color: var(--muted); }
-.tab.active { background: transparent; color: #ffffff; box-shadow: inset 0 -0.5vh 0 var(--green-hi); }
-.pill { border: none; border-radius: 0.6vh; background: var(--glass); }
+.tab, #settings-tabs .tab { border: none; border-radius: 0.4vh; background: transparent; color: var(--muted); }
+.tab.active { background: transparent; color: #ffffff; box-shadow: inset 0 -0.4vh 0 var(--green-hi); }
+.pill { border: none; border-radius: 0.4vh; background: rgba(0, 0, 0, 0.5); }
 .pill.active, .pill.primary { background: var(--green); color: #ffffff; }
-
-.grid .tile { border-radius: 0.6vh; overflow: hidden; }
+.grid .tile { border: none; border-radius: 0.4vh; background: rgba(0, 0, 0, 0.5); }
 .grid .tile:hover { transform: none; }
-.grid .tile img, .grid .tile .noart, .grid .tile .brand { background: #1f1f1f; }
 
-/* Focus is a thick white border, no lift */
-.pad-focus { outline: 0.6vh solid #ffffff !important; outline-offset: 0.3vh; box-shadow: 0 0 2.5vh rgba(255, 255, 255, 0.35) !important; }
-.tile.pad-focus { transform: none; }
+/* Focus is a white edge with the green glow, the tile pops a little */
+.pad-focus { outline: 0.35vh solid #ffffff !important; outline-offset: 0.2vh; box-shadow: 0 0 0 0.6vh rgba(16, 124, 16, 0.7), 0 1vh 3vh rgba(0, 0, 0, 0.6) !important; }
+.tile.pad-focus { transform: scale(1.06); z-index: 2; }

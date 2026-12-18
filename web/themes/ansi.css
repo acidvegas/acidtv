@@ -1,37 +1,52 @@
 /* acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv) */
-/* themes/ansi.css - ANSI / BBS: ANSI art scrolling behind BBS menu boxes in the 16 CGA colours */
+/* themes/ansi.css - ANSI / BBS: ANSI art scrolling full screen behind a small BBS menu in the IBM VGA font, 16 colours, lightbar focus */
 
-:root { --bg: #000000; --glass: #0000aa; --glass-hi: #0000aa; --line: #55ffff; --text: #ffffff; --muted: #aaaaaa; --a1: #55ffff; --a2: #ff55ff; }
+:root { --bg: #000000; --glass: rgba(0, 0, 0, 0.8); --glass-hi: rgba(0, 0, 0, 0.9); --line: #55ffff; --text: #aaaaaa; --muted: #555555; --a1: #55ffff; --a2: #ff55ff; }
 
-html, body { font-family: 'VT323', monospace; font-weight: 400; }
+html, body { font-family: 'IBM VGA', monospace; font-weight: 400; }
 html { background: #000000; }
 #bg { display: none; }
 body::before { display: none; }
 
-svg.icon, .t-stream .icon, .t-arcade .icon, .t-social .icon, .t-search .icon, .t-desktop .icon, .grid .tile .noart .icon { stroke: #ffff55 !important; filter: none !important; }
-#title .icon { stroke: #ff55ff !important; }
+svg.icon, .t-stream .icon, .t-arcade .icon, .t-social .icon, .t-search .icon, .t-desktop .icon, .grid .tile .noart .icon, #weather .icon { stroke: #55ffff !important; stroke-width: 2 !important; filter: none !important; }
+#title .icon { stroke: #ff55ff !important; filter: none !important; }
 
-#title span { font-family: 'Press Start 2P', monospace; font-size: 4.4vh; letter-spacing: 0; background: none; color: #ffff55; text-shadow: 0.5vh 0.5vh 0 #aa0000; }
-#brand small { font-family: 'VT323', monospace; font-size: 2.4vh; letter-spacing: 0.6vh; color: #55ffff; margin-top: 1.2vh; }
-#devices { border-radius: 0; background: #000000; border: 0.4vh double #aaaaaa; }
-#time, #weather-temp { font-family: 'VT323', monospace; color: #55ffff; text-shadow: none; }
-#time { font-size: 8vh; }
-#date { color: #aaaaaa; font-size: 2.8vh; }
+#title span { font-family: 'IBM VGA', monospace; font-size: 4.4vh; letter-spacing: 0; background: none; color: #ffff55; text-shadow: 0.4vh 0.4vh 0 #aa0000; }
+#brand small { font-family: 'IBM VGA', monospace; font-size: 2vh; letter-spacing: 0.4vh; color: #55ffff; margin-top: 0.8vh; }
+#devices { border-radius: 0; padding: 0.6vh 1vw; background: #000000; border: 0.4vh double #5555ff; }
+#time, #weather-temp { font-family: 'IBM VGA', monospace; color: #55ffff; text-shadow: none; }
+#time { font-size: 5vh; }
+#date { color: #aaaaaa; font-size: 2vh; }
+#weather-desc { color: #aaaaaa; }
 
-/* Menu boxes: blue with a double line border, the way BBS menus were drawn */
-#home-search, .tile, .tab, .pill, #back { border-radius: 0 !important; border: 0.5vh double #55ffff !important; background: #0000aa !important; color: #ffffff; box-shadow: 0.8vh 0.8vh 0 #000000 !important; }
-#home-search { font-size: 3.4vh; }
-#home-search::before { content: '['; color: #55ffff; }
-#home-search::after { content: ']'; color: #55ffff; }
-.tile:hover, .tab:hover, .pill:hover { transform: none; }
-.tile .label { font-size: 4.4vh; font-weight: 400; color: #ffffff; text-transform: uppercase; }
-.tile.big:hover .label { background: none; color: #ffff55; }
-.grid .tile .label { font-size: 3vh; }
-.grid .tile img, .grid .tile .noart, .grid .tile .brand { background: #000000; image-rendering: pixelated; }
+/* The home screen is a little BBS menu box bottom left, so the art behind stays visible */
+#view-home:not(.hidden) { justify-content: flex-end; align-items: flex-start; gap: 0; padding: 0 0 5vh 1vw; }
+#view-home .row { order: 1; flex-direction: column; align-items: stretch; gap: 0; width: 30vw; padding: 3.6vh 1vw 1.4vh; border: 0.6vh double #5555ff; background: rgba(0, 0, 0, 0.82); position: relative; }
+#view-home .row::before { content: '[ MAIN MENU ]'; position: absolute; top: -1.6vh; left: 50%; transform: translateX(-50%); padding: 0 0.6vw; background: #000000; color: #ffff55; font-size: 2.4vh; }
+#home-settings { display: flex; }
+#view-home .tile, #home-search { width: auto; height: auto; flex-direction: row; justify-content: flex-start; gap: 1vw; padding: 0.4vh 0.8vw; border: none !important; border-radius: 0; background: none !important; box-shadow: none !important; transform: none !important; }
+#view-home .tile .icon { display: none; }
+#view-home .tile .label { font-size: 2.6vh; color: #aaaaaa; text-transform: none; letter-spacing: 0; }
+#view-home .row .tile::before { content: '\25BA'; color: #5555ff; font-size: 2.2vh; } /* ► */
+#view-home .row .tile:nth-child(1) .label::first-letter, #view-home .row .tile:nth-child(2) .label::first-letter, #view-home .row .tile:nth-child(3) .label::first-letter, #view-home .row .tile:nth-child(4) .label::first-letter, #home-settings .label::first-letter { color: #ffff55; } /* Hotkeys */
+#home-search { order: 0; align-self: flex-start; width: 30vw; margin-bottom: 1.4vh; padding: 0.8vh 1vw; border: 0.6vh double #5555ff !important; background: rgba(0, 0, 0, 0.82) !important; color: #55ffff; font-size: 2.4vh; }
+#home-search .icon { width: 2.4vh; height: 2.4vh; }
+#home-search::after { content: '_'; animation: ansi-cursor 1s steps(1) infinite; }
+@keyframes ansi-cursor { 50% { opacity: 0; } }
+
+/* Lightbar: the highlighted entry gets the cyan bar */
+#view-home .tile:hover, #view-home .tile.pad-focus { background: #00aaaa !important; }
+#view-home .tile:hover .label, #view-home .tile.pad-focus .label, #view-home .tile.pad-focus::before { color: #000000 !important; }
+#home-search:hover, #home-search.pad-focus { background: #00aaaa !important; color: #000000; }
+
+/* Everywhere else: black boxes with double lines, the same lightbar */
+.tab, #settings-tabs .tab, .pill, #back { border-radius: 0 !important; border: 0.4vh double #5555ff !important; background: rgba(0, 0, 0, 0.85) !important; color: #aaaaaa; box-shadow: none !important; }
 .tab.active, .pill.active, .pill.primary { background: #aa00aa !important; color: #ffff55 !important; }
+.grid .tile { border-radius: 0; border: 0.4vh double #5555ff; background: rgba(0, 0, 0, 0.85); }
+.grid .tile:hover { transform: none; }
+.grid .tile .label { font-size: 2.2vh; color: #aaaaaa; }
+.grid .tile img, .grid .tile .noart, .grid .tile .brand { background: #000000; image-rendering: pixelated; }
 .settings-note { color: #aaaaaa; }
-
-/* Focus is the red bar with yellow text */
-.pad-focus { outline: none !important; background: #aa0000 !important; border-color: #ffff55 !important; color: #ffff55 !important; }
-.pad-focus .label { color: #ffff55 !important; }
+.pad-focus { outline: none !important; background: #00aaaa !important; border-color: #55ffff !important; color: #000000 !important; }
+.pad-focus .label { color: #000000 !important; }
 .tile.pad-focus { transform: none; }

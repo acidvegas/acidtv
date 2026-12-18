@@ -1,50 +1,60 @@
 /* acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv) */
-/* themes/steam.css - Steam Big Picture style: dark navy, wide shelves of game art, blue accents and a glowing focus */
+/* themes/steam.css - Steam Big Picture style: the highlighted game's art across the screen, a Recent games shelf of capsules, the sections as a shelf under it */
 
-:root { --bg: #0e141b; --glass: #1a2330; --glass-hi: #23303f; --line: rgba(255, 255, 255, 0.06); --text: #ffffff; --muted: #8b98a5; --blue: #1a9fff; }
+:root { --bg: #0e141b; --glass: rgba(23, 29, 37, 0.85); --glass-hi: #2a3542; --line: transparent; --text: #ffffff; --muted: #8b98a5; --blue: #1a9fff; }
 
 html, body { font-family: 'Inter', sans-serif; }
-html { background: linear-gradient(180deg, #1b2838 0%, #0e141b 60%); }
+html { background: #0e141b; }
 #bg { display: none; }
 body::before { display: none; }
 
-header { background: linear-gradient(180deg, rgba(0, 0, 0, 0.35), transparent); }
-#title .icon { stroke: var(--blue); filter: none; }
-#title span { font-family: 'Inter', sans-serif; font-weight: 800; letter-spacing: 0.2vh; background: none; color: #ffffff; text-transform: uppercase; }
-#brand small { font-family: 'Inter', sans-serif; letter-spacing: 0.4vh; color: var(--muted); }
-#devices { background: rgba(0, 0, 0, 0.3); }
-#time, #weather-temp { font-family: 'Inter', sans-serif; font-weight: 500; text-shadow: none; }
-#time { font-size: 4.6vh; }
+header { height: 10vh; padding: 0 3vw; }
+#title .icon { width: 4vh; height: 4vh; stroke: #ffffff; filter: none; }
+#title span { font-family: 'Inter', sans-serif; font-size: 2.6vh; font-weight: 700; letter-spacing: 0.3vh; background: none; color: #ffffff; text-transform: uppercase; }
+#brand small, #weather, #date { display: none !important; }
+#devices { padding: 0; border: none; background: none; }
+.dev .icon { width: 2.8vh; height: 2.8vh; }
+#time { font-family: 'Inter', sans-serif; font-size: 2.4vh; font-weight: 500; text-shadow: none; }
 
-/* The banner: the highlighted tile's art large across the top, like a game's library page */
-body:has(#view-home:not(.hidden)) #hero { display: block; position: fixed; left: 0; right: 0; top: 0; height: 64vh; z-index: -1; pointer-events: none; }
-#hero-art { position: absolute; inset: 0; background: linear-gradient(0deg, #0e141b, transparent 60%), var(--hero-art) right 6vw center / auto 36vh no-repeat, linear-gradient(120deg, color-mix(in srgb, var(--hero-color) 45%, #1b2838), #1b2838 70%); }
-#hero-text { position: absolute; left: 4vw; bottom: 8vh; }
-#hero-title { font-size: 8vh; font-weight: 800; text-transform: uppercase; color: #ffffff; }
-#hero-sub { margin-top: 1vh; font-size: 2.4vh; color: var(--muted); }
+/* The highlighted game fills the screen behind a dark fade */
+body:has(#view-home:not(.hidden)) #hero { display: block; position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+#hero-art { position: absolute; inset: 0; background: radial-gradient(ellipse at 70% 20%, color-mix(in srgb, var(--hero-color) 35%, #1b2838), #0e141b 70%); }
+#hero[data-kind="art"] #hero-art { background: linear-gradient(0deg, #0e141b 8%, rgba(14, 20, 27, 0.55) 55%, rgba(14, 20, 27, 0.2)), var(--hero-art) center top / cover no-repeat; }
+#hero-text { position: absolute; left: 3vw; top: 20vh; }
+#hero-title { font-size: 6.4vh; font-weight: 800; color: #ffffff; text-shadow: 0 0.4vh 2vh rgba(0, 0, 0, 0.7); }
+#hero-sub { margin-top: 1vh; font-size: 2.2vh; color: #c7d5e0; }
 
-#view-home:not(.hidden) { justify-content: flex-end; align-items: flex-start; gap: 2.5vh; padding-bottom: 4vh; }
-#home-search { align-self: flex-start; width: 30vw; height: 6.5vh; border: none; border-radius: 0.8vh; background: rgba(0, 0, 0, 0.35); font-size: 2.4vh; color: var(--muted); }
-#home-search .icon { stroke: var(--muted); width: 3vh; height: 3vh; }
-#home-search:hover { transform: none; background: rgba(0, 0, 0, 0.5); box-shadow: none; }
+#view-home:not(.hidden) { justify-content: flex-end; align-items: flex-start; gap: 1.4vh; padding: 0 0 3vh; }
+#home-search { order: 0; align-self: flex-start; position: fixed; left: 16vw; top: 2.6vh; width: auto; height: 5vh; padding: 0 1.4vw; gap: 0.6vw; font-size: 2vh; border: none; border-radius: 0.6vh; background: rgba(0, 0, 0, 0.35); color: var(--muted); }
+#home-search .icon { width: 2.6vh; height: 2.6vh; stroke: var(--muted); }
+#home-search:hover { transform: none; box-shadow: none; }
 
-.row { justify-content: flex-start; gap: 1.2vw; }
-.tile { border: none; border-radius: 0.8vh; background: var(--glass); }
-.tile:hover { transform: scale(1.03); background: var(--glass-hi); box-shadow: 0 1vh 3vh rgba(0, 0, 0, 0.6); }
-.tile.big { width: 18vw; height: 22vh; background: linear-gradient(160deg, color-mix(in srgb, var(--a1) 35%, #1a2330), #1a2330); }
-.tile.big .icon { width: 9vh; height: 9vh; stroke: #ffffff; filter: none; }
+/* Recent games */
+#home-apps { order: 1; display: flex; align-items: flex-end; gap: 0.9vw; width: 100%; max-height: none; overflow: hidden; padding: 5vh 3vw 1vh; position: relative; }
+#home-apps::before { content: 'Recent games'; position: absolute; left: 3vw; top: 1vh; font-size: 2.4vh; font-weight: 600; color: #ffffff; }
+#home-apps .tile[data-section="watch"] { display: none; }
+#home-apps .tile { flex: 0 0 17vw; padding: 0; gap: 0; border: none; border-radius: 0.6vh; overflow: hidden; background: #1a2330; box-shadow: 0 1vh 2.4vh rgba(0, 0, 0, 0.6); }
+#home-apps .tile:first-child { flex-basis: 25vw; }
+#home-apps .tile img, #home-apps .tile .noart, #home-apps .tile .brand { aspect-ratio: 460 / 215; }
+#home-apps .tile .label { display: none; }
+#home-apps .tile:hover { transform: none; }
+
+/* The sections, as a smaller shelf */
+.row { order: 2; justify-content: flex-start; gap: 0.9vw; padding: 0 3vw; }
+.row .tile { width: 14vw; height: 9vh; flex-direction: row; gap: 0.8vw; border: none; border-radius: 0.6vh; background: rgba(23, 29, 37, 0.85); }
+.row .tile .icon { width: 3.6vh; height: 3.6vh; stroke: #ffffff; filter: none; }
+.row .tile .label { font-size: 2.1vh; font-weight: 600; }
+.row .tile:hover { transform: none; background: #2a3542; box-shadow: none; }
 .tile.big:hover .icon { transform: none; }
-.tile.big .label { font-size: 2.4vh; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3vh; }
 .tile.big:hover .label { background: none; color: #ffffff; }
 
-.tabs .tab, #settings-tabs .tab { border: none; border-radius: 0.6vh; background: transparent; color: var(--muted); text-transform: uppercase; letter-spacing: 0.2vh; }
+.tabs .tab, #settings-tabs .tab { border: none; border-radius: 0.6vh; background: transparent; color: var(--muted); }
 .tab.active { background: transparent; color: #ffffff; box-shadow: inset 0 -0.4vh 0 var(--blue); }
 .pill { border: none; border-radius: 0.6vh; background: var(--glass); }
 .pill.active, .pill.primary { background: var(--blue); color: #ffffff; }
+.grid .tile { border: none; border-radius: 0.6vh; background: var(--glass); }
+.grid .tile:hover { transform: none; }
 
-.grid .tile { border-radius: 0.8vh; overflow: hidden; }
-.grid .tile img, .grid .tile .noart, .grid .tile .brand { background: #0b1016; }
-
-/* Focus is a blue glow and a small grow */
-.pad-focus { outline: 0.35vh solid var(--blue) !important; outline-offset: 0; box-shadow: 0 0 4vh rgba(26, 159, 255, 0.55) !important; }
-.tile.pad-focus { transform: scale(1.06); }
+/* Focus grows the capsule with a soft light edge */
+.pad-focus { outline: 0.25vh solid rgba(255, 255, 255, 0.85) !important; outline-offset: 0; box-shadow: 0 0 3vh rgba(103, 193, 245, 0.45), 0 1.5vh 4vh rgba(0, 0, 0, 0.7) !important; }
+.tile.pad-focus { transform: scale(1.06); z-index: 2; }

@@ -88,7 +88,10 @@
 				<button class="tile big t-arcade" onclick="show('arcade')"><svg class="icon"><use href="#i-arcade"/></svg><span class="label">Games</span></button>
 				<button class="tile big t-social" onclick="show('social')"><svg class="icon"><use href="#i-social"/></svg><span class="label">Yaps</span></button>
 				<button class="tile big t-desktop" onclick="desktop()"><svg class="icon"><use href="#i-desktop"/></svg><span class="label">Desktop</span></button>
+				<button id="home-settings" class="tile big" onclick="settingsOpen()"><svg class="icon"><use href="#i-gear"/></svg><span class="label">Settings</span></button>
 			</div>
+			<div id="home-apps" class="grid"></div> <!-- Streaming services and games right on the home screen, in themes that show them -->
+			<div id="home-hints"><span><b class="x">&#x2715;</b> Enter</span><span><b class="t">&#x25B3;</b> Back</span></div>
 		</section>
 
 		<section id="view-arcade" class="view hidden">
@@ -198,6 +201,7 @@
 
 	<div id="saver" class="hidden">
 		<canvas id="saver-canvas" class="hidden"></canvas>
+		<video id="saver-video" class="hidden" muted loop playsinline></video> <!-- Themes with a recorded screensaver, from web/media -->
 		<div id="saver-trail"></div>
 		<div id="saver-box">
 			<div id="saver-spin">

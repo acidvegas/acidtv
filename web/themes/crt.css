@@ -1,41 +1,44 @@
 /* acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv) */
-/* themes/crt.css - Green CRT: phosphor green on black, a terminal font, scanlines, a little flicker and a dark curved edge */
+/* themes/crt.css - Amber CRT, after cool-retro-term: the screen sits in a dark bezel with rounded glass, amber phosphor glow, scanlines, a rolling raster line and a little flicker */
 
-:root { --bg: #000800; --glass: rgba(0, 40, 0, 0.35); --glass-hi: rgba(0, 80, 0, 0.45); --line: rgba(51, 255, 102, 0.5); --text: #33ff66; --muted: #1fae45; --a1: #33ff66; --a2: #33ff66; }
+:root { --bg: #0b0600; --glass: rgba(255, 176, 0, 0.04); --glass-hi: rgba(255, 176, 0, 0.1); --line: rgba(255, 176, 0, 0.45); --text: #ffb000; --muted: #b87a00; --a1: #ffb000; --a2: #ffb000; }
 
-html, body { font-family: 'VT323', monospace; font-weight: 400; color: var(--text); text-shadow: 0 0 0.6vh rgba(51, 255, 102, 0.6); }
-html { background: radial-gradient(ellipse at center, #031a06, #000800 75%); }
-#bg { display: none; }
-body::before { z-index: 50; background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.28) 0, rgba(0, 0, 0, 0.28) 1px, transparent 1px, transparent 3px), radial-gradient(ellipse at center, transparent 60%, rgba(0, 0, 0, 0.85) 100%); animation: crt-flicker 0.15s infinite; }
-@keyframes crt-flicker { 50% { opacity: 0.92; } }
-main, header { filter: blur(0.2px); }
+html { background: radial-gradient(ellipse at 50% 40%, #2a2a2a, #121212 70%); } /* The bezel */
+body { position: relative; height: 100vh; transform: scale(0.94); border-radius: 5vh / 7vh; overflow: hidden; background: radial-gradient(ellipse at 50% 45%, #1c1000, #0b0600 60%, #050300); box-shadow: 0 0 0 0.6vh #0a0a0a, 0 0 5vh rgba(0, 0, 0, 0.9); font-family: 'IBM VGA', monospace; color: var(--text); text-shadow: 0 0 0.5vh rgba(255, 176, 0, 0.75), 0 0 1.6vh rgba(255, 140, 0, 0.35); animation: crt-flicker 0.12s infinite; }
+@keyframes crt-flicker { 50% { opacity: 0.975; } }
+#bg, #fx { display: none !important; }
 
-svg.icon, .t-stream .icon, .t-arcade .icon, .t-social .icon, .t-search .icon, .t-desktop .icon, #title .icon, #weather .icon, .grid .tile .noart .icon { stroke: var(--text) !important; filter: drop-shadow(0 0 0.6vh rgba(51, 255, 102, 0.7)); }
+/* Scanlines, the curved glass darkening toward the corners and a faint reflection */
+body::before { z-index: 60; border-radius: inherit; background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.32) 0, rgba(0, 0, 0, 0.32) 1px, transparent 1px, transparent 3px), radial-gradient(ellipse at 30% 20%, rgba(255, 255, 255, 0.05), transparent 40%), radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.75) 100%); box-shadow: inset 0 0 6vh rgba(0, 0, 0, 0.9); }
+/* The rolling raster line */
+body::after { content: ''; position: fixed; left: 0; right: 0; top: -20vh; height: 14vh; z-index: 61; pointer-events: none; background: linear-gradient(180deg, transparent, rgba(255, 190, 60, 0.07) 50%, transparent); animation: crt-roll 7s linear infinite; }
+@keyframes crt-roll { to { transform: translateY(130vh); } }
+
+svg.icon, .t-stream .icon, .t-arcade .icon, .t-social .icon, .t-search .icon, .t-desktop .icon, #title .icon, #weather .icon, .grid .tile .noart .icon { stroke: var(--text) !important; filter: drop-shadow(0 0 0.5vh rgba(255, 176, 0, 0.8)); }
 .dev .icon { opacity: 0.35; }
 .dev.ok .icon { opacity: 1; }
-img { filter: grayscale(1) sepia(1) hue-rotate(70deg) saturate(4) brightness(0.85); } /* Pictures in green */
+img { filter: grayscale(1) sepia(1) saturate(3.5) hue-rotate(-12deg) brightness(0.9); } /* Pictures in amber */
 
-#title span { font-family: 'VT323', monospace; font-size: 7vh; letter-spacing: 0.3vh; background: none; color: var(--text); }
+#title span { font-family: 'IBM VGA', monospace; font-size: 5vh; letter-spacing: 0.2vh; background: none; color: var(--text); }
 #title span::after { content: '_'; animation: crt-cursor 1s steps(1) infinite; }
 @keyframes crt-cursor { 50% { opacity: 0; } }
-#brand small { font-family: 'VT323', monospace; font-size: 2.4vh; color: var(--muted); }
+#brand small { font-family: 'IBM VGA', monospace; font-size: 1.8vh; letter-spacing: 0.4vh; color: var(--muted); }
 #devices { border-radius: 0; background: transparent; border: 1px solid var(--line); }
-#time, #weather-temp { font-family: 'VT323', monospace; color: var(--text); text-shadow: 0 0 1vh rgba(51, 255, 102, 0.7); }
-#time { font-size: 8vh; }
-#date, #weather-desc, .settings-note { color: var(--muted); font-size: 2.8vh; }
+#time, #weather-temp { font-family: 'IBM VGA', monospace; color: var(--text); text-shadow: inherit; }
+#time { font-size: 6vh; }
+#date, #weather-desc, .settings-note { color: var(--muted); }
 
-#home-search, .tile, .tab, .pill, #back { border-radius: 0 !important; border: 1px solid var(--line) !important; background: transparent !important; color: var(--text); box-shadow: none !important; }
-#home-search { font-size: 3.4vh; }
+#home-search, .tile, .tab, .pill, #back { border-radius: 0 !important; border: 1px solid var(--line) !important; background: transparent !important; color: var(--text); box-shadow: none !important; font-family: 'IBM VGA', monospace; }
 #home-search::before { content: 'C:\\> '; }
 .tile:hover, .tab:hover, .pill:hover { transform: none; }
-.tile .label { font-size: 4.4vh; font-weight: 400; text-transform: uppercase; }
+.tile .label { font-size: 3.4vh; font-weight: 400; text-transform: uppercase; }
 .tile.big:hover .label { background: none; color: var(--text); }
-.grid .tile .label { font-size: 3vh; }
+.grid .tile .label { font-size: 2.2vh; }
 .grid .tile img, .grid .tile .noart, .grid .tile .brand { background: transparent; }
-.tab.active, .pill.active, .pill.primary { background: var(--text) !important; color: #000800 !important; text-shadow: none; }
+.tab.active, .pill.active, .pill.primary { background: var(--text) !important; color: #0b0600 !important; text-shadow: none; }
 
 /* Focus is inverse video */
-.pad-focus { outline: none !important; box-shadow: none !important; background: var(--text) !important; color: #000800 !important; text-shadow: none; }
-.pad-focus .icon { stroke: #000800 !important; filter: none; }
-.pad-focus .label { color: #000800 !important; }
+.pad-focus { outline: none !important; box-shadow: 0 0 2vh rgba(255, 176, 0, 0.5) !important; background: var(--text) !important; color: #0b0600 !important; text-shadow: none; }
+.pad-focus .icon { stroke: #0b0600 !important; filter: none; }
+.pad-focus .label { color: #0b0600 !important; }
 .tile.pad-focus { transform: none; }

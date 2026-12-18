@@ -1,0 +1,57 @@
+/* acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv) */
+/* themes/roku.css - Roku style: purple sky over a city skyline, an icon rail on the left, a glass panel of app tiles and a big featured poster on the right */
+
+:root { --bg: #24095a; --glass: rgba(25, 6, 60, 0.55); --glass-hi: rgba(60, 20, 120, 0.6); --line: rgba(255, 255, 255, 0.12); --text: #ffffff; --muted: #c9b8ec; }
+
+html, body { font-family: 'Inter', sans-serif; }
+#bg, #fx { display: none !important; }
+body::before { display: none; }
+
+/* "ACID TV · Home" top left, the time top right, nothing else */
+header { height: 12vh; padding: 0 3vw; }
+#title .icon { display: none; }
+#title span { font-family: 'Inter', sans-serif; font-size: 3.4vh; font-weight: 800; letter-spacing: 0; background: none; color: #ffffff; }
+#title span::after { content: '  ·  Home'; font-weight: 400; color: #e6dcff; }
+#brand small, #devices, #weather { display: none !important; }
+#time { font-family: 'Inter', sans-serif; font-size: 2.6vh; font-weight: 500; text-shadow: none; }
+#time::after { content: ''; }
+#date { display: none; }
+
+/* The icon rail */
+#view-home .row { position: fixed; left: 2.4vw; top: 22vh; flex-direction: column; gap: 2.2vh; }
+#view-home .row .tile, #home-search { width: 5.4vh; height: 5.4vh; padding: 0; border: none; border-radius: 1vh; background: none !important; box-shadow: none; gap: 0; }
+#view-home .row .tile .icon, #home-search .icon { width: 3.2vh; height: 3.2vh; stroke: #ffffff; stroke-width: 1.8; filter: none; }
+#view-home .row .tile .label { display: none; }
+#home-settings { display: flex; }
+#home-search { position: fixed; left: 2.4vw; top: 14.5vh; display: flex; justify-content: center; font-size: 0; gap: 0; }
+#view-home .row .tile:hover, #home-search:hover { transform: none; background: rgba(255, 255, 255, 0.12) !important; }
+
+/* The panel of apps */
+#home-apps { display: grid; position: fixed; left: 8vw; top: 14vh; width: 54vw; height: 80vh; grid-template-columns: repeat(4, 1fr); align-content: start; gap: 1.6vh 1vw; max-height: none; padding: 6vh 2vw 2vh; border-radius: 2.2vh; background: rgba(28, 8, 70, 0.55); backdrop-filter: blur(1.5vh); box-shadow: 0 0 8vh rgba(170, 80, 255, 0.35); scrollbar-width: none; }
+#home-apps::before { content: 'Quick Access'; position: absolute; left: 2vw; top: 2vh; font-size: 2.2vh; font-weight: 600; color: #ffffff; }
+#home-apps .tile { border: none; border-radius: 0.6vh; padding: 0; gap: 0; background: #ffffff; overflow: hidden; }
+#home-apps .tile .label { display: none; }
+#home-apps .tile img, #home-apps .tile .brand, #home-apps .tile .noart { aspect-ratio: 16 / 10; object-fit: cover; }
+#home-apps .tile .brand { background: color-mix(in srgb, var(--brand, #6c3cff) 18%, #ffffff); color: var(--brand); font-size: 2.6vh; }
+#home-apps .tile .brand img { width: 74%; height: 60%; aspect-ratio: auto; object-fit: contain; filter: none; }
+#home-apps .tile[data-section="games"] { display: none; }
+#home-apps .tile:hover { transform: none; box-shadow: none; }
+
+/* The featured poster: the highlighted app, big */
+body:has(#view-home:not(.hidden)) #hero { display: block; position: fixed; right: 3vw; top: 14vh; width: 31vw; height: 80vh; z-index: 1; border-radius: 2.2vh; overflow: hidden; pointer-events: none; box-shadow: 0 0 8vh rgba(170, 80, 255, 0.35); }
+#hero-art { position: absolute; inset: 0; background: linear-gradient(0deg, rgba(10, 0, 30, 0.85), transparent 45%), var(--hero-art) center 35% / 80% auto no-repeat, linear-gradient(160deg, color-mix(in srgb, var(--hero-color) 80%, #24095a), #12042e); }
+#hero[data-kind="art"] #hero-art { background: linear-gradient(0deg, rgba(10, 0, 30, 0.9), transparent 50%), var(--hero-art) center / cover no-repeat; }
+#hero-text { position: absolute; left: 0; right: 0; bottom: 5vh; text-align: center; padding: 0 2vw; }
+#hero-title { font-size: 6vh; font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: -0.1vh; color: #ffffff; text-shadow: 0 0.5vh 2vh rgba(0, 0, 0, 0.6); }
+#hero-sub { margin-top: 1vh; font-size: 2vh; color: #e6dcff; }
+
+.tab, #settings-tabs .tab { border: none; border-radius: 1vh; background: rgba(28, 8, 70, 0.55); }
+.tab.active { background: #ffffff; color: #3a128a; box-shadow: none; }
+.pill { border: none; border-radius: 1vh; background: rgba(28, 8, 70, 0.55); }
+.pill.active, .pill.primary { background: #ffffff; color: #3a128a; }
+.grid .tile { border: none; border-radius: 0.8vh; background: rgba(28, 8, 70, 0.6); }
+.grid .tile:hover { transform: none; }
+
+/* Focus is a white frame, nothing grows */
+.pad-focus { outline: 0.5vh solid #ffffff !important; outline-offset: 0.3vh; box-shadow: none !important; }
+.tile.pad-focus { transform: none; }

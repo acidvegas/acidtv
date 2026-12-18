@@ -32,6 +32,7 @@ let picking    = null; // Picking what a remote button does: {press, step: press
 let padPointer = null; // Pointer position when the highlight last moved, so air mouse jitter does not clear it
 let theme      = 'acid'; // Look picked in Settings, set by loadItems
 let themeGen   = 0; // Bumped on every theme change so the old background stops drawing
+let themeFocus = null; // Tile the banner shows, the PS2 orbs circle it
 
 const SAVER_NAMES = ['ACID TV', 'ACID TV', 'ACID TV', 'HACK THE PLANET']; // What the saver spells out, picked again on every mode change
 const SAVER_FONTS = [['Orbitron', '900'], ['Monoton', '400'], ['Bungee Shade', '400'], ['Rubik Glitch', '400'], ['Press Start 2P', '400'], ['VT323', '400'], ['Audiowide', '400'], ['Faster One', '400'], ['Nabla', '400'], ['Zen Dots', '400'], ['Major Mono Display', '400'], ['Silkscreen', '400'], ['Rubik Wet Paint', '400'], ['Bungee Inline', '400'], ['Tilt Prism', '400']]; // Display fonts the saver picks from for ACID TV
@@ -688,7 +689,7 @@ const EMPTY           = { // What an empty grid says
 };
 const PAD_KEYS        = {ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'a', NumpadEnter: 'a'}; // Keys remote.py sends for the remote's arrows and OK
 const SAVER_COLORS   = ['#00e0ff', '#8b5cff', '#ff4d8d', '#ffc371', '#00f5a0', '#ff5f6d', '#ffd200', '#4facfe'];
-const THEMES         = [['acid', 'ACID'], ['appletv', 'Apple TV style'], ['googletv', 'Google TV style'], ['xbox', 'Xbox style'], ['steam', 'Steam Big Picture style'], ['ps2', 'PS2 style'], ['synthwave', 'Synthwave'], ['crt', 'Green CRT'], ['ansi', 'ANSI / BBS'], ['oled', 'OLED black']];
+const THEMES         = [['acid', 'ACID'], ['appletv', 'Apple TV style'], ['googletv', 'Google TV style'], ['xbox', 'Xbox style'], ['steam', 'Steam Big Picture style'], ['ps2', 'PS2 style'], ['synthwave', 'Synthwave'], ['roku', 'Roku style'], ['crt', 'Amber CRT'], ['ansi', 'ANSI / BBS'], ['pink', 'Kawaii pink'], ['oled', 'OLED black']];
 const THEME_BG       = { // Animated backgrounds drawn on #theme-bg: init(s) once, frame(s, ctx, dt, t) every frame
 	synthwave: {
 		init(s) {
@@ -744,40 +745,181 @@ const THEME_BG       = { // Animated backgrounds drawn on #theme-bg: init(s) onc
 	},
 	ps2: {
 		init(s) {
-			s.towers = Array.from({length: 46}, () => ({a: Math.random() * Math.PI * 2, r: 2 + Math.random() * 10, h: 0.4 + Math.random() * 2.4, hue: 200 + Math.random() * 35}));
-			s.motes  = Array.from({length: 80}, () => ({x: Math.random(), y: Math.random(), z: Math.random(), v: 0.005 + Math.random() * 0.02}));
+			s.cx   = s.w * 0.3;
+			s.cy   = s.h * 0.5;
+			s.mist = Array.from({length: 4}, () => ({x: Math.random(), y: Math.random(), r: 0.25 + Math.random() * 0.25, v: (Math.random() - 0.5) * 0.02}));
 		},
-		frame(s, ctx, dt, t) { // Glowing towers in a blue fog, slowly turning, with dust drifting up
-			const fog = ctx.createRadialGradient(s.w / 2, s.h * 0.55, 0, s.w / 2, s.h * 0.55, s.w * 0.7);
-			fog.addColorStop(0, '#0d2f7a');
-			fog.addColorStop(0.5, '#061a4a');
-			fog.addColorStop(1, '#010614');
-			ctx.fillStyle = fog;
+		frame(s, ctx, dt, t) { // The menu: black, a faint blue haze, and seven orbs circling just left of the highlighted word
+			ctx.fillStyle = 'rgba(0, 0, 0, 0.16)'; // Fading what was drawn instead of clearing leaves the orbs' light trails
 			ctx.fillRect(0, 0, s.w, s.h);
-			const spin = t * 0.04, f = s.h * 0.9, base = s.h * 0.78;
-			const towers = s.towers.map(tower => ({tower, x: Math.cos(tower.a + spin) * tower.r, z: Math.sin(tower.a + spin) * tower.r + 12})).filter(p => p.z > 1).sort((a, b) => b.z - a.z);
-			ctx.globalCompositeOperation = 'lighter';
-			for (const {tower, x, z} of towers) {
-				const sx = s.w / 2 + x / z * f, width = s.w * 0.12 / z, top = base - tower.h * f / z, bottom = base + f * 0.25 / z;
-				const a  = Math.min(1, 5 / z) * (0.55 + 0.45 * Math.sin(t * 1.3 + tower.a * 5));
-				const g  = ctx.createLinearGradient(0, top, 0, bottom);
-				g.addColorStop(0, `hsla(${tower.hue}, 100%, 85%, ${a})`);
-				g.addColorStop(0.4, `hsla(${tower.hue}, 100%, 60%, ${a * 0.45})`);
-				g.addColorStop(1, `hsla(${tower.hue}, 100%, 40%, 0)`);
+			for (const mist of s.mist) {
+				mist.x = (mist.x + mist.v * dt + 1) % 1;
+				const g = ctx.createRadialGradient(mist.x * s.w, mist.y * s.h, 0, mist.x * s.w, mist.y * s.h, mist.r * s.w);
+				g.addColorStop(0, 'rgba(20, 40, 110, 0.035)');
+				g.addColorStop(1, 'rgba(20, 40, 110, 0)');
 				ctx.fillStyle = g;
-				ctx.fillRect(sx - width / 2, top, width, bottom - top);
-				ctx.globalAlpha = 0.25;
-				ctx.fillRect(sx - width * 2, top, width * 4, bottom - top); // Soft glow around it
-				ctx.globalAlpha = 1;
+				ctx.fillRect(0, 0, s.w, s.h);
 			}
-			ctx.globalCompositeOperation = 'source-over';
-			ctx.fillStyle = 'rgb(160, 200, 255)';
-			for (const mote of s.motes) {
-				mote.y -= mote.v * dt;
-				if (mote.y < 0)
-					mote.y = 1;
-				ctx.globalAlpha = 0.15 + mote.z * 0.55;
-				ctx.fillRect(mote.x * s.w + Math.sin(t * 0.5 + mote.z * 9) * s.w * 0.01, mote.y * s.h, 1 + mote.z * 3, 1 + mote.z * 3);
+			const label = themeFocus && themeFocus.getClientRects().length ? themeFocus.querySelector('.label') || themeFocus : null;
+			if (label) { // Glide over to the newly highlighted word
+				const box = label.getBoundingClientRect(), k = s.w / innerWidth;
+				s.cx += ((box.left - box.height * 1.3) * k - s.cx) * Math.min(1, dt * 5);
+				s.cy += ((box.top + box.height / 2) * k - s.cy) * Math.min(1, dt * 5);
+			}
+			const r = s.h * 0.075 * (0.7 + 0.3 * Math.sin(t * 0.6));
+			for (let i = 0; i < 7; i++) {
+				const a = t * 1.7 + i / 7 * Math.PI * 2 + Math.sin(t * 0.8 + i) * 0.45;
+				const x = s.cx + Math.cos(a) * r * 1.2, y = s.cy + Math.sin(a) * r * 0.85;
+				const glow = ctx.createRadialGradient(x, y, 0, x, y, r * 0.45);
+				glow.addColorStop(0, 'rgba(160, 215, 255, 0.9)');
+				glow.addColorStop(0.25, 'rgba(70, 160, 255, 0.35)');
+				glow.addColorStop(1, 'rgba(40, 120, 255, 0)');
+				ctx.fillStyle = glow;
+				ctx.fillRect(x - r * 0.45, y - r * 0.45, r * 0.9, r * 0.9);
+				ctx.fillStyle = '#ffffff';
+				ctx.beginPath();
+				ctx.arc(x, y, Math.max(1, r * 0.07), 0, Math.PI * 2);
+				ctx.fill();
+			}
+		},
+	},
+	roku: {
+		init(s) { // A city skyline across the top, drawn once with lit windows
+			s.city = document.createElement('canvas');
+			s.city.width  = s.w;
+			s.city.height = s.h * 0.3;
+			const c = s.city.getContext('2d'), base = s.city.height;
+			let x = 0;
+			while (x < s.w) {
+				const width = s.w * (0.015 + Math.random() * 0.035), height = base * (0.25 + Math.random() * (Math.random() < 0.15 ? 0.7 : 0.4));
+				c.fillStyle = `rgb(${38 + Math.random() * 14}, 12, ${78 + Math.random() * 20})`;
+				c.fillRect(x, base - height, width, height);
+				if (Math.random() < 0.2) // A spire on some of them
+					c.fillRect(x + width / 2 - 1, base - height - base * 0.12, 2, base * 0.12);
+				c.fillStyle = 'rgba(255, 200, 255, 0.55)';
+				for (let wy = base - height + 4; wy < base - 3; wy += 6)
+					for (let wx = x + 3; wx < x + width - 3; wx += 5)
+						if (Math.random() < 0.18)
+							c.fillRect(wx, wy, 2, 2);
+				x += width + s.w * 0.002;
+			}
+		},
+		frame(s, ctx) {
+			const sky = ctx.createLinearGradient(0, 0, 0, s.h);
+			sky.addColorStop(0, '#1d0846');
+			sky.addColorStop(0.3, '#3a128a');
+			sky.addColorStop(1, '#5a1fb5');
+			ctx.fillStyle = sky;
+			ctx.fillRect(0, 0, s.w, s.h);
+			const glow = ctx.createRadialGradient(s.w / 2, s.h * 0.3, 0, s.w / 2, s.h * 0.3, s.w * 0.6);
+			glow.addColorStop(0, 'rgba(190, 90, 255, 0.45)');
+			glow.addColorStop(1, 'rgba(190, 90, 255, 0)');
+			ctx.fillStyle = glow;
+			ctx.fillRect(0, 0, s.w, s.h);
+			ctx.drawImage(s.city, 0, s.h * 0.02);
+		},
+	},
+	xbox: {
+		init() {},
+		frame(s, ctx, dt, t) { // Green ribbons sweeping across a dark green field, with bright edges
+			const bg = ctx.createLinearGradient(0, 0, s.w, s.h);
+			bg.addColorStop(0, '#0d2a0d');
+			bg.addColorStop(1, '#071807');
+			ctx.fillStyle = bg;
+			ctx.fillRect(0, 0, s.w, s.h);
+			for (let i = 0; i < 5; i++) {
+				const sway = Math.sin(t * 0.15 + i) * s.w * 0.02, x0 = s.w * (0.18 + i * 0.07) + sway;
+				ctx.beginPath();
+				ctx.moveTo(x0, -s.h * 0.1);
+				ctx.bezierCurveTo(x0 + s.w * 0.02, s.h * 0.35, x0 + s.w * 0.25, s.h * 0.45, s.w * (0.6 + i * 0.1) + sway, s.h * 1.1);
+				ctx.lineWidth   = s.w * (0.07 - i * 0.008);
+				ctx.strokeStyle = `rgba(${40 + i * 15}, ${150 + i * 15}, ${40 + i * 10}, ${0.55 - i * 0.07})`;
+				ctx.stroke();
+				ctx.lineWidth   = Math.max(1, s.w * 0.0012);
+				ctx.strokeStyle = `rgba(220, 255, 220, ${0.55 - i * 0.08})`;
+				ctx.stroke();
+			}
+			const shade = ctx.createLinearGradient(0, s.h * 0.45, 0, s.h);
+			shade.addColorStop(0, 'rgba(0, 0, 0, 0)');
+			shade.addColorStop(1, 'rgba(0, 0, 0, 0.6)');
+			ctx.fillStyle = shade;
+			ctx.fillRect(0, 0, s.w, s.h);
+		},
+	},
+	appletv: {
+		init(s) {
+			s.clouds = Array.from({length: 7}, () => ({x: Math.random(), y: 0.08 + Math.random() * 0.3, w: 0.2 + Math.random() * 0.3, v: 0.004 + Math.random() * 0.006}));
+		},
+		frame(s, ctx, dt, t) { // An aerial: sunset over the sea, clouds drifting, the water shimmering
+			const horizon = s.h * 0.58;
+			const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+			sky.addColorStop(0, '#1b2a4a');
+			sky.addColorStop(0.55, '#c86a4a');
+			sky.addColorStop(1, '#ffc27a');
+			ctx.fillStyle = sky;
+			ctx.fillRect(0, 0, s.w, horizon);
+			const sun = ctx.createRadialGradient(s.w * 0.55, horizon, 0, s.w * 0.55, horizon, s.h * 0.35);
+			sun.addColorStop(0, 'rgba(255, 240, 200, 1)');
+			sun.addColorStop(0.08, 'rgba(255, 210, 140, 0.9)');
+			sun.addColorStop(1, 'rgba(255, 150, 80, 0)');
+			ctx.fillStyle = sun;
+			ctx.fillRect(0, 0, s.w, s.h);
+			for (const cloud of s.clouds) {
+				cloud.x = (cloud.x + cloud.v * dt + 1.3) % 1.6 - 0.3;
+				const cx = cloud.x * s.w, cy = cloud.y * s.h * 4, r = cloud.w * s.w * 0.5; // Drawn round, then squashed flat
+				ctx.save();
+				ctx.scale(1, 0.25);
+				const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+				g.addColorStop(0, 'rgba(70, 50, 80, 0.45)');
+				g.addColorStop(1, 'rgba(70, 50, 80, 0)');
+				ctx.fillStyle = g;
+				ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+				ctx.restore();
+			}
+			const sea = ctx.createLinearGradient(0, horizon, 0, s.h);
+			sea.addColorStop(0, '#6b4a5a');
+			sea.addColorStop(1, '#0d1626');
+			ctx.fillStyle = sea;
+			ctx.fillRect(0, horizon, s.w, s.h - horizon);
+			for (let i = 0; i < 60; i++) { // Glints of sun on the water
+				const depth = (i / 60) ** 1.6, y = horizon + depth * (s.h - horizon), spread = s.w * (0.03 + depth * 0.25);
+				ctx.fillStyle = `rgba(255, 210, 150, ${0.5 * (1 - depth) * (0.5 + 0.5 * Math.sin(t * 2 + i * 1.7))})`;
+				ctx.fillRect(s.w * 0.55 - spread / 2 + Math.sin(t + i) * spread * 0.2, y, spread * (0.3 + 0.7 * Math.abs(Math.sin(i * 3.1))), Math.max(1, s.h * 0.002));
+			}
+		},
+	},
+	pink: {
+		init(s) {
+			s.floaters = Array.from({length: 46}, (_, i) => ({x: Math.random(), y: Math.random(), size: 0.008 + Math.random() * 0.02, v: 0.01 + Math.random() * 0.03, kind: i % 3, phase: Math.random() * 9, hue: ['#ff8fc7', '#ffb3d9', '#d9a8ff', '#ffffff'][i % 4]}));
+		},
+		frame(s, ctx, dt, t) { // Pastel pink and lavender with hearts, sparkles and bubbles floating up
+			const bg = ctx.createLinearGradient(0, 0, s.w, s.h);
+			bg.addColorStop(0, '#ffd1e8');
+			bg.addColorStop(0.5, '#ffe4f1');
+			bg.addColorStop(1, '#e6d4ff');
+			ctx.fillStyle = bg;
+			ctx.fillRect(0, 0, s.w, s.h);
+			for (const f of s.floaters) {
+				f.y -= f.v * dt;
+				if (f.y < -0.05)
+					f.y = 1.05;
+				const x = (f.x + Math.sin(t * 0.6 + f.phase) * 0.02) * s.w, y = f.y * s.h, r = f.size * s.h;
+				ctx.globalAlpha = 0.55 + 0.35 * Math.sin(t * 2 + f.phase);
+				ctx.fillStyle   = f.hue;
+				ctx.beginPath();
+				if (f.kind === 0) { // Heart
+					ctx.moveTo(x, y + r * 0.9);
+					ctx.bezierCurveTo(x - r * 1.6, y - r * 0.2, x - r * 0.7, y - r * 1.4, x, y - r * 0.5);
+					ctx.bezierCurveTo(x + r * 0.7, y - r * 1.4, x + r * 1.6, y - r * 0.2, x, y + r * 0.9);
+				} else if (f.kind === 1) { // Four point sparkle
+					for (let k = 0; k < 8; k++) {
+						const a = k * Math.PI / 4 + t * 0.5, len = k % 2 ? r * 0.3 : r * 1.2;
+						ctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
+					}
+				} else { // Bubble
+					ctx.arc(x, y, r * 0.7, 0, Math.PI * 2);
+				}
+				ctx.fill();
 			}
 			ctx.globalAlpha = 1;
 		},
@@ -789,7 +931,7 @@ const THEME_BG       = { // Animated backgrounds drawn on #theme-bg: init(s) onc
 		frame(s, ctx, dt) { // ANSI art scrolling behind the tiles, dimmed so they stay readable
 			ctx.fillStyle = '#000000';
 			ctx.fillRect(0, 0, s.w, s.h);
-			s.scroller.draw(ctx, s.w, s.h, dt, 0.3, false);
+			s.scroller.draw(ctx, s.w, s.h, dt, 0.6, false);
 		},
 	},
 };
@@ -1144,6 +1286,7 @@ function heroSet(el) { // The banner some themes show: the highlighted tile's na
 	const tile = el && el.closest && el.closest('.tile, #home-search');
 	if (!tile)
 		return;
+	themeFocus     = tile;
 	const hero     = document.getElementById('hero');
 	const art      = tile.querySelector('img');
 	const sections = {'t-stream': ['watch'], 't-arcade': ['games', 'consoles', 'acid'], 't-social': ['social']}[[...tile.classList].find(name => name.startsWith('t-'))] || [];
@@ -1151,6 +1294,7 @@ function heroSet(el) { // The banner some themes show: the highlighted tile's na
 	document.getElementById('hero-title').textContent = tile.querySelector('.label') ? tile.querySelector('.label').textContent : tile.textContent.trim();
 	document.getElementById('hero-sub').textContent   = names.length ? names.slice(0, 4).join('  ·  ') + (names.length > 4 ? `  and ${names.length - 4} more` : '') : tile.classList.contains('t-desktop') ? 'The Linux desktop, HOME brings ACID TV back' : '';
 	hero.style.setProperty('--hero-art', art ? `url("${art.src}")` : 'none');
+	hero.dataset.kind = art && !art.closest('.brand') ? 'art' : 'logo'; // Game art can fill the screen, a service logo can not
 	hero.style.setProperty('--hero-color', getComputedStyle(tile).getPropertyValue('--a1').trim() || '#8ab4ff');
 }
 
@@ -1277,6 +1421,7 @@ async function loadItems() {
 	items      = {};
 	for (const section of ['games', 'consoles', 'acid', 'watch', 'social'])
 		document.getElementById(`grid-${section}`).replaceChildren();
+	document.getElementById('home-apps').replaceChildren();
 	for (const item of data.items) {
 		items[item.id] = item;
 		const tile  = document.createElement('button');
@@ -1317,6 +1462,12 @@ async function loadItems() {
 		label.textContent = item.name;
 		tile.append(label);
 		document.getElementById(`grid-${item.section}`).append(tile);
+		if (item.section === 'watch' || item.section === 'games') { // A copy for the themes that show apps on the home screen
+			const copy = tile.cloneNode(true);
+			copy.onclick         = tile.onclick;
+			copy.dataset.section = item.section;
+			document.getElementById('home-apps').append(copy);
+		}
 		if (item.count)
 			showCount(tile, item.id);
 	}
@@ -1461,6 +1612,7 @@ function onActivity() {
 	idleSince = Date.now();
 	document.body.classList.remove('idle');
 	hide('saver');
+	document.getElementById('saver-video').pause();
 }
 
 function openItem(id) {
@@ -1766,6 +1918,23 @@ function saverMode() {
 	clearTimeout(saverTimer);
 	if (document.getElementById('saver').classList.contains('hidden'))
 		return;
+	const video = document.getElementById('saver-video');
+	if (theme === 'ps2' && !saver.noVideo) { // A recording of the real startup, kept in web/media, never in git
+		for (const id of ['saver-canvas', 'saver-box', 'saver-trail'])
+			document.getElementById(id).classList.add('hidden');
+		video.classList.remove('hidden');
+		video.onerror = () => { // Not on this TV, use the normal screensaver
+			saver.noVideo = true;
+			video.classList.add('hidden');
+			saverMode();
+		};
+		if (!video.getAttribute('src'))
+			video.src = 'media/ps2.webm';
+		video.currentTime = 0;
+		video.play().catch(() => {});
+		return;
+	}
+	video.classList.add('hidden');
 	const names = theme === 'ansi' ? ['bbs'] : ['bounce', ...Object.keys(SAVER_MODES)].filter(name => name !== saver.mode && name !== 'bbs' && (ansiFonts.length || !name.startsWith('ansi'))); // The ANSI theme only scrolls ANSI art
 	const name  = names[Math.floor(Math.random() * names.length)];
 	fade.classList.add('on');
