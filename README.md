@@ -41,7 +41,7 @@ ACID TV turns a regular Linux desktop into a couch-friendly TV box. As soon as G
 
 - Arrow keys or d-pad move a highlight between tiles, OK opens it, BACK goes back
 - BACK is browser Back inside the kiosk, closes the running game or emulator when one is in front, and stays a normal right click anywhere else
-- Most air mice work with no setup, any other remote can be mapped in Settings
+- Most air mice work with no setup. Any air mouse, keyboard remote or USB IR receiver can be set up in Settings, with any button doing any action *(a short and a long press each)*, in every app
 - Phone remote: pair a phone with a QR code and a code from the TV, and it becomes a d-pad, touchpad, volume and media control and keyboard, and can send a link to open on the TV
 - Game controller support *(d-pad and sticks move, A opens, B goes back)*
 - On-screen keyboard for typing with only a remote, and an optional voice typing button with [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
@@ -68,7 +68,7 @@ git clone https://github.com/acidvegas/acidtv ~/acidtv
 ~/acidtv/install.sh
 ```
 
-It installs the packages, asks whether to install RetroArch with its cores, sets up the server, the kiosk and the BACK button helper, adds uBlock Origin to Firefox, and asks whether to make the PC act like a TV *(log in by itself, no lock screen, no sleep, no blanking, no notification popups)*. Add `--yes` to answer yes to everything.
+It installs the packages, asks whether to install RetroArch with its cores, sets up the server, the kiosk and the remote helper, adds uBlock Origin to Firefox, and asks whether to make the PC act like a TV *(log in by itself, no lock screen, no sleep, no blanking, no notification popups)*. Add `--yes` to answer yes to everything.
 
 Log out and back in, or restart. ACID TV opens fullscreen and walks you through a quick setup on the TV.
 
@@ -106,7 +106,9 @@ Pick the Movies, Shows and Unsorted folders in **Settings, Local videos**. Folde
 
 ## Remote and phone
 
-Out of the box ACID TV expects a typical air mouse: the d-pad sends arrow keys, OK is a left click and BACK is a right click. For anything else open **Settings, Remote**, pick your remote and press each button it asks for.
+Out of the box ACID TV expects a typical air mouse: the d-pad sends arrow keys, OK is a left click and BACK is a right click. For anything else open **Settings, Remote**, choose **Set up a remote** and press each button it asks for on the remote you want to use.
+
+**Set up one button** gives any button an action for a press and another for a long press *(half a second)*: up, down, left, right, OK, click, back, quit app, home, menu, play/pause, stop, seek, next, previous, volume, mute, sleep, screen off, voice search, pointer on/off, or opening any tile. A remote that is set up is taken over by the remote helper, so its buttons do the same thing in every app, and buttons without an action keep doing what they did. Several remotes can be set up at once. USB IR receivers work too: ones that act as a keyboard *(like FLIRC)* and ones Linux sees as an IR receiver, whose buttons are learned by their raw IR code, no keymap needed.
 
 What BACK does depends on what is in front:
 
@@ -114,9 +116,9 @@ What BACK does depends on what is in front:
 - **A game or emulator ACID TV started, or a Steam game**: asks *Hold BACK or press it again to quit*, holding it for 1.5 seconds or a second press within 3 seconds closes it *(RetroArch saves on the way out)*
 - **Steam Big Picture**: Escape, Steam's own back
 - **mpv**: closes the video and saves the position
-- **Anything else**: a normal right click
+- **Anything else**: what the button does on its own, a right click on an air mouse
 
-A MENU button can be added in **Settings, Remote, Steam menu button**: it opens the menu in Steam Big Picture *(F1)* and the subtitle and audio track menu in mpv.
+MENU opens the menu in Steam Big Picture *(F1)* and the subtitle and audio track menu in mpv.
 
 The Desktop tile minimizes ACID TV. Press HOME on the air mouse or the phone remote to bring it back, or open ACID TV from the app grid.
 
@@ -129,7 +131,7 @@ To use a phone, turn on **Settings, Phone remote**, scan the QR code and type th
 | `acidtv.py`   | The server: tiles, settings, Steam, ROMs, local videos, weather, launching, phone remote   |
 | `install.sh`  | Installer                                                                                  |
 | `web/`        | The home screen and the phone remote page: HTML, CSS, JavaScript, fonts and logos          |
-| `system/`     | systemd services, autostart entry, kiosk script, BACK helper, Firefox and mpv settings     |
+| `system/`     | systemd services, autostart entry, kiosk script, remote helper, Firefox and mpv settings   |
 | `gnome/`      | The ACID TV GNOME extension *(what's in front, phone remote keys)* and voice typing        |
 | `docs/`       | The project website and the demo's sample data, published to GitHub Pages                 |
 

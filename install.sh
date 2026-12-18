@@ -158,12 +158,16 @@ else
 	echo '  GNOME is not installed: the BACK button and the phone remote keys need the GNOME extension'
 fi
 
-echo 'Installing the BACK button helper (needs sudo)...'
-sudo install -D -m 644 system/backkey.py /usr/local/lib/acidtv/backkey.py
-sed "s#@HOME@#$HOME#" system/backkey.service | sudo tee /etc/systemd/system/backkey.service >/dev/null
+echo 'Installing the remote helper (needs sudo)...'
+if [ -f /etc/systemd/system/backkey.service ]; then # Replaced by the remote helper
+	sudo systemctl disable --now backkey
+	sudo rm -f /etc/systemd/system/backkey.service /usr/local/lib/acidtv/backkey.py
+fi
+sudo install -D -m 644 system/remote.py /usr/local/lib/acidtv/remote.py
+sed -e "s#@HOME@#$HOME#" -e "s#@USER@#$USER#" system/remote.service | sudo tee /etc/systemd/system/acidtv-remote.service >/dev/null
 sudo systemctl daemon-reload
-sudo systemctl enable backkey
-sudo systemctl restart backkey
+sudo systemctl enable acidtv-remote
+sudo systemctl restart acidtv-remote
 
 if command -v ufw >/dev/null && sudo ufw status | grep -q 'Status: active'; then
 	PHONE=$(sed -n 's/^PHONE_PORT=//p' .env)

@@ -9,8 +9,8 @@ import * as Main   from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 const IDLE   = 30 * 1000 * 1000; // Microseconds the pointer sits still before the cursor hides, on every app and site
-const FOCUS  = GLib.build_filenamev([GLib.get_user_runtime_dir(), 'acidtv-focus']); // Read by backkey.py and acidtv.py to see what is in front
-const SOCKET = GLib.build_filenamev([GLib.get_user_runtime_dir(), 'acidtv.sock']);  // acidtv.py sends phone remote keys, text and touchpad moves here, backkey.py its prompts
+const FOCUS  = GLib.build_filenamev([GLib.get_user_runtime_dir(), 'acidtv-focus']); // Read by remote.py and acidtv.py to see what is in front
+const SOCKET = GLib.build_filenamev([GLib.get_user_runtime_dir(), 'acidtv.sock']);  // acidtv.py sends phone remote keys, text and touchpad moves here, remote.py its prompts, HOME and voice
 
 export default class AcidTVExtension extends Extension {
 	enable() {
@@ -125,7 +125,14 @@ export default class AcidTVExtension extends Extension {
 		if (message.scroll === 'up' || message.scroll === 'down')
 			this._pointer.notify_discrete_scroll(now, message.scroll === 'up' ? Clutter.ScrollDirection.UP : Clutter.ScrollDirection.DOWN, Clutter.ScrollSource.WHEEL);
 		if (typeof message.osd === 'string') // A prompt over whatever is in front, even a fullscreen game
-			Main.osdWindowManager.showAll(Gio.ThemedIcon.new('application-exit-symbolic'), message.osd.slice(0, 100));
+			Main.osdWindowManager.showAll(Gio.ThemedIcon.new(message.icon === 'input-mouse-symbolic' ? message.icon : 'application-exit-symbolic'), message.osd.slice(0, 100));
+		if (message.voice === true) { // The remote's voice button: starts listening like clicking the mic, a second press stops
+			const voice = Main.extensionManager.lookup('acidtv-voice@acidvegas')?.stateObj;
+			if (voice?._recorder)
+				voice._stop();
+			else
+				voice?._start();
+		}
 		if (message.raise === 'firefox') { // A link sent from the phone opened in the kiosk, bring it in front of a game or the player
 			const win = this._kiosk();
 			if (win)

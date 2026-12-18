@@ -59,6 +59,8 @@ ORIGINS       = {f'http://{host}' for host in HOSTS}
 RUNTIME       = Path(os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}')
 FOCUS_FILE    = RUNTIME / 'acidtv-focus' # Class and PID of the focused window, written by the acidtv GNOME extension
 HELPER        = RUNTIME / 'acidtv.sock'  # The acidtv GNOME extension types keys sent here
+REMOTE_SOCKET = RUNTIME / 'acidtv-remote.sock' # remote.py sends learned buttons, tiles to open, media keys, sleep and screen off here
+LEARN_FILE    = RUNTIME / 'acidtv-learn' # While it holds a time still to come, remote.py reports every button instead of acting on it
 MUSIC_SOCKET  = RUNTIME / 'acidtv-music.sock' # IPC of the mpv that plays music in the background
 STEAM_DIRS    = [HOME / '.local/share/Steam', HOME / '.steam/steam', HOME / '.var/app/com.valvesoftware.Steam/.local/share/Steam', HOME / 'snap/steam/common/.local/share/Steam']
 FLATPAK_APPS  = [HOME / '.local/share/flatpak/app', Path('/var/lib/flatpak/app')]
@@ -112,15 +114,23 @@ DEFAULTS      = { # Settings before anything is changed on the Settings screen
 	'roms'     : ENV.get('ROMS') or '~/Games/ROMs',
 	'covers'   : ENV.get('ROM_COVERS') or '~/Games/covers',
 	'music'    : ENV.get('MUSIC') or '',
-	'device'   : None,
-	'buttons'  : None,
-	'menu'     : None,
+	'remotes'  : [],
 	'phone'    : {'enabled': False, 'tokens': []},
 	'setup'    : False,
 }
-ACTIONS       = ('up', 'down', 'left', 'right', 'ok', 'back') # Remote buttons the Settings screen maps
-MOUSE_CODES   = {0: 0x110, 1: 0x112, 2: 0x111, 3: 0x113, 4: 0x114} # Browser mouse button -> evdev BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, BTN_SIDE, BTN_EXTRA
-KEY_CODES     = { # Browser KeyboardEvent.code -> evdev key code, for keys a remote can use as BACK or MENU
+ACTIONS       = ('up', 'down', 'left', 'right', 'ok', 'click', 'back', 'quit', 'home', 'menu', 'play_pause', 'stop', 'seek_forward', 'seek_back', 'next', 'previous', 'volume_up', 'volume_down', 'mute', 'sleep', 'screen_off', 'voice', 'mouse_mode') # What remote.py can do with a button, plus tile:ID
+KEY_NAMES     = { # evdev code -> what the Settings screen calls the button
+	1: 'Esc', 14: 'Backspace', 15: 'Tab', 28: 'Enter', 57: 'Space', 102: 'Home key', 103: 'Up', 104: 'Page up', 105: 'Left', 106: 'Right', 107: 'End', 108: 'Down', 109: 'Page down', 111: 'Delete',
+	113: 'Mute', 114: 'Vol -', 115: 'Vol +', 116: 'Power', 127: 'Menu', 128: 'Stop', 139: 'Menu', 142: 'Sleep', 158: 'Back', 159: 'Forward', 163: 'Next', 164: 'Play/pause', 165: 'Previous',
+	161: 'Eject', 166: 'Stop', 167: 'Record', 168: 'Rewind', 172: 'Home', 174: 'Exit', 207: 'Play', 208: 'Fast forward', 217: 'Search', 226: 'Media', 0x110: 'Left click', 0x111: 'Right click',
+	0x112: 'Middle click', 0x113: 'Side button', 0x114: 'Extra button', 0x166: 'Info', 0x16a: 'Program guide', 0x16b: 'Channel', 0x16d: 'Guide', 0x170: 'Language', 0x172: 'Subtitles', 0x179: 'TV',
+	0x18e: 'Red', 0x18f: 'Green', 0x190: 'Yellow', 0x191: 'Blue', 0x192: 'Channel +', 0x193: 'Channel -', 0x195: 'Last channel', 0x246: 'Voice', 0x247: 'Assistant',
+	**{code: digit for digit, code in zip('1234567890', range(2, 12))}, **{code: f'F{n}' for n, code in zip(range(1, 11), range(59, 69))},
+	**{code: c for c, code in zip('QWERTYUIOP', range(16, 26))}, **{code: c for c, code in zip('ASDFGHJKL', range(30, 39))}, **{code: c for c, code in zip('ZXCVBNM', range(44, 51))},
+}
+LEARN         = {'presses': [], 'base': 0} # Buttons remote.py reported while the Settings screen was waiting for one, base counts the dropped ones
+MOUSE_CODES   = {0: 0x110, 1: 0x112, 2: 0x111, 3: 0x113, 4: 0x114} # Browser mouse button -> evdev BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, BTN_SIDE, BTN_EXTRA, for remote setups from before remote.py
+KEY_CODES     = { # Browser KeyboardEvent.code -> evdev key code, for remote setups from before remote.py
 	'Escape': 1, 'Backspace': 14, 'Enter': 28, 'NumpadEnter': 96, 'Space': 57, 'Tab': 15, 'ContextMenu': 127, 'BrowserBack': 158, 'BrowserForward': 159, 'BrowserHome': 172,
 	'PageUp': 104, 'PageDown': 109, 'Home': 102, 'End': 107, 'Delete': 111, 'Insert': 110, 'ArrowUp': 103, 'ArrowDown': 108, 'ArrowLeft': 105, 'ArrowRight': 106,
 	'MediaPlayPause': 164, 'MediaStop': 166, 'MediaTrackNext': 163, 'MediaTrackPrevious': 165, 'AudioVolumeMute': 113, 'AudioVolumeDown': 114, 'AudioVolumeUp': 115,
@@ -262,9 +272,9 @@ def device_status() -> dict:
 		except OSError:
 			pass
 
-	remote  = (read_settings()['device'] or {}).get('id')
+	remotes = [remote['id'] for remote in read_settings()['remotes']]
 	devices = input_devices()
-	mouse   = any(device['id'] == remote for device in devices) if remote else any(device['pointer'] for device in devices) # Before setup any USB or Bluetooth pointer counts
+	mouse   = any(device['id'] in remotes for device in devices) if remotes else any(device['pointer'] for device in devices) # Before setup any USB or Bluetooth pointer counts
 
 	return {'temp': max(temps, default=None), 'mic': bool(card), 'mic_live': live, 'mouse': mouse, 'pad': bool(re.search(r'^H: Handlers=.*\bjs\d+', inputs, re.M))}
 
@@ -318,8 +328,8 @@ def diagnostics() -> dict:
 	except OSError:
 		check('GNOME extension', 'bad', 'Not running: phone keys, the BACK prompt and cursor hiding are off. Log out and back in')
 
-	backkey = runs('systemctl', 'is-active', 'backkey')
-	check('Remote BACK and MENU', 'ok' if backkey == 'active' else 'bad', 'Running' if backkey == 'active' else f'Service is {backkey or "missing"}, run install.sh again')
+	helper_state = runs('systemctl', 'is-active', 'acidtv-remote')
+	check('Remote helper', 'ok' if helper_state == 'active' else 'bad', 'Running' if helper_state == 'active' else f'Service is {helper_state or "missing"}, run install.sh again')
 	kiosk, net = kiosk_pids(), online()
 	check('Home screen browser', 'ok' if kiosk else 'warn', 'Running' if kiosk else 'Not running')
 	check('Internet', 'ok' if net else 'bad', 'Connected' if net else 'Offline')
@@ -684,6 +694,10 @@ async def main():
 	server = await asyncio.start_server(handle, '127.0.0.1', PORT)
 	logging.info(f'listening on http://127.0.0.1:{PORT}')
 	await sync_phone()
+	migrate_remotes()
+	REMOTE_SOCKET.unlink(missing_ok=True)
+	await asyncio.start_unix_server(remote_message, str(REMOTE_SOCKET))
+	REMOTE_SOCKET.chmod(0o600) # Only the TV user, which remote.py runs as
 
 	async with server:
 		await server.serve_forever()
@@ -693,17 +707,43 @@ def media_key(action: str) -> str:
 	'''
 	Play/pause or skip back and forward 10 seconds in whatever is playing: the video player, the background music, or a video in the browser
 
-	:param action: playpause, rewind or forward
+	:param action: playpause, rewind, forward, next, previous or stop
 	'''
 
 	if focused()[0] == 'mpv':
-		return helper({'keys': [{'playpause': 'space', 'rewind': 'Left', 'forward': 'Right'}[action]]})
+		return helper({'keys': [{'playpause': 'space', 'rewind': 'Left', 'forward': 'Right', 'next': 'greater', 'previous': 'less', 'stop': 'q'}[action]]})
 
 	if music_ipc('get_property', 'path'):
-		music_ipc(*{'playpause': ['cycle', 'pause'], 'rewind': ['seek', '-10'], 'forward': ['seek', '10']}[action])
+		music_ipc(*{'playpause': ['cycle', 'pause'], 'rewind': ['seek', '-10'], 'forward': ['seek', '10'], 'next': ['playlist-next'], 'previous': ['playlist-prev'], 'stop': ['stop']}[action])
 		return ''
 
-	return helper({'keys': [{'playpause': 'AudioPlay', 'rewind': 'Left', 'forward': 'Right'}[action]]}) # Firefox takes the media key through GNOME, sites seek on the arrows
+	return helper({'keys': [{'playpause': 'AudioPlay', 'rewind': 'Left', 'forward': 'Right', 'next': 'AudioNext', 'previous': 'AudioPrev', 'stop': 'AudioStop'}[action]]}) # Firefox takes the media keys through GNOME, sites seek on the arrows
+
+
+def migrate_remotes():
+	'''Turn a remote setup from before remote.py (device, buttons, menu) into the remotes list, once'''
+
+	try:
+		saved = json.loads(SETTINGS_FILE.read_text())
+	except (OSError, ValueError):
+		return
+
+	device, buttons = saved.get('device'), saved.get('buttons')
+
+	if 'remotes' in saved or not isinstance(device, dict) or not isinstance(buttons, dict):
+		return
+
+	bound = {}
+
+	for action, button in [*buttons.items(), ('menu', saved.get('menu'))]:
+		if not isinstance(button, dict):
+			continue
+		code = MOUSE_CODES.get(button.get('code')) if button.get('kind') == 'mouse' else KEY_CODES.get(button.get('code'))
+		if code:
+			bound[f'key:{code}'] = {'label': remote_label(f'key:{code}'), 'press': 'click' if action == 'ok' and code == 0x110 else action} # An air mouse OK that is the left click stays a click
+
+	error = save_settings({'remotes': [{'id': device.get('id'), 'name': device.get('name', ''), 'buttons': bound}]})
+	logging.info(f'remote setup moved to the remotes list{": " + error if error else ""}')
 
 
 def music_cover(folder: Path) -> str:
@@ -943,6 +983,66 @@ def read_settings() -> dict:
 	return settings
 
 
+def remote_action(action: str) -> bool:
+	'''
+	Check that a remote button can be given this action
+
+	:param action: one of ACTIONS, tile:ID, or none
+	'''
+
+	return action == 'none' or action in ACTIONS or bool(re.fullmatch(r'tile:[\w-]{1,80}', str(action)))
+
+
+def remote_label(button: str) -> str:
+	'''
+	Name a remote button for the Settings screen
+
+	:param button: key:CODE or ir:0xSCAN
+	'''
+
+	if button.startswith('ir:'):
+		return f'IR {button[3:]}'
+
+	return KEY_NAMES.get(int(button[4:]), f'Button {button[4:]}')
+
+
+async def remote_message(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+	'''
+	Handle a message from remote.py: a button pressed while learning, a tile to open, a media key, sleep or screen off
+
+	:param reader: one JSON line
+	:param writer: closed when done
+	'''
+
+	try:
+		message = json.loads(await asyncio.wait_for(reader.readline(), 5))
+		if 'learned' in message:
+			device = str(message['learned'].get('id', ''))
+			button = str(message['learned'].get('button', ''))
+			if re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{4}', device) and re.fullmatch(r'key:\d{1,3}|ir:0x[0-9a-f]{1,8}', button):
+				name = next((found['name'] for found in input_devices() if found['id'] == device), device)
+				LEARN['presses'].append({'id': device, 'name': name, 'button': button, 'label': remote_label(button)})
+				if len(LEARN['presses']) > 50:
+					LEARN['presses'].pop(0)
+					LEARN['base'] += 1
+		elif 'tile' in message:
+			item = (await asyncio.to_thread(build_items))[0].get(str(message['tile']))
+			if item and 'argv' in item:
+				await launch(list(item['argv']))
+			elif item and item.get('url'):
+				await asyncio.to_thread(kiosk_open, item['url'])
+		elif message.get('media') in ('playpause', 'rewind', 'forward', 'next', 'previous', 'stop'):
+			await asyncio.to_thread(media_key, message['media'])
+		elif message.get('sleep') is True:
+			await asyncio.to_thread(subprocess.run, ['systemctl', 'suspend'], capture_output=True, timeout=10)
+		elif message.get('screen') in ('off', 'on'): # Mutter's power saving: 3 turns the screens off, 0 back on
+			await asyncio.to_thread(subprocess.run, ['busctl', '--user', 'set-property', 'org.gnome.Mutter.DisplayConfig', '/org/gnome/Mutter/DisplayConfig', 'org.gnome.Mutter.DisplayConfig', 'PowerSaveMode', 'i', '3' if message['screen'] == 'off' else '0'], capture_output=True, timeout=10)
+	except (OSError, ValueError, AttributeError, asyncio.TimeoutError, subprocess.TimeoutExpired) as e:
+		logging.warning(f'bad message from remote.py: {e}')
+	finally:
+		writer.close()
+
+
 def retroarch() -> tuple:
 	'''Find RetroArch, Flatpak first, as (label, command, cores folders), or None'''
 
@@ -1054,7 +1154,7 @@ async def route(method: str, path: str, headers: dict, body: bytes) -> tuple:
 			catalog  = [{'id': key, 'name': name, 'color': color, 'art': f'logos/{logo(key)}' if logo(key) else '', 'on': key in settings['services']} for key, name, _, color in SERVICES]
 			phone    = {'enabled': settings['phone']['enabled'], 'paired': len(settings['phone']['tokens']), 'url': PHONE_URL or f'http://{PHONE_LISTEN if PHONE_LISTEN != "0.0.0.0" else lan_address()}:{PHONE_PORT}/', 'code': phone_code() if settings['phone']['enabled'] else ''}
 			public   = {key: value for key, value in settings.items() if key != 'phone'}
-			return 200, 'application/json', json.dumps({'settings': public, 'services': catalog, 'devices': input_devices(), 'phone': phone, 'detected': await asyncio.to_thread(detected)}).encode()
+			return 200, 'application/json', json.dumps({'settings': public, 'services': catalog, 'phone': phone, 'detected': await asyncio.to_thread(detected)}).encode()
 
 		if path == '/api/devices':
 			return 200, 'application/json', json.dumps(await asyncio.to_thread(device_status)).encode()
@@ -1198,6 +1298,16 @@ async def route(method: str, path: str, headers: dict, body: bytes) -> tuple:
 	if path == '/api/phone/forget': # Sign out every paired phone
 		save_settings({'phone_tokens': []})
 		return ok
+
+	if path == '/api/remote/learn': # The Settings screen waiting for remote buttons: keeps remote.py learning a few seconds at a time and collects what it reports
+		if data.get('on') is True:
+			if data.get('since') is None: # Starting over
+				LEARN['presses'], LEARN['base'] = [], 0
+			LEARN_FILE.write_text(str(time.time() + 3))
+		else:
+			LEARN_FILE.unlink(missing_ok=True)
+		since = max(LEARN['base'], int(data['since'])) if isinstance(data.get('since'), int) else LEARN['base']
+		return 200, 'application/json', json.dumps({'presses': LEARN['presses'][since - LEARN['base']:], 'next': LEARN['base'] + len(LEARN['presses'])}).encode()
 
 	if path == '/api/volume':
 		error = await asyncio.to_thread(set_volume, data)
@@ -1372,34 +1482,20 @@ def save_settings(data: dict) -> str:
 			value = {**settings['media'], **value}
 		elif key == 'setup' and isinstance(value, bool):
 			pass
-		elif key == 'remote':
-			if value is None: # Back to the defaults
-				settings['device'] = settings['buttons'] = None
-				continue
-			device  = value.get('device') or {} if isinstance(value, dict) else {}
-			buttons = {}
-			if not re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{4}', str(device.get('id'))):
-				return 'Pick a device'
-			for action in ACTIONS:
-				button = (value.get('buttons') or {}).get(action) or {}
-				if button.get('kind') == 'mouse' and button.get('code') in MOUSE_CODES:
-					buttons[action] = {'kind': 'mouse', 'code': button['code']}
-				elif button.get('kind') == 'key' and re.fullmatch(r'\w{1,30}', str(button.get('code'))):
-					buttons[action] = {'kind': 'key', 'code': button['code']}
-				else:
-					return f'That button can not be used for {action.upper()}'
-			back = buttons['back']
-			if back['kind'] == 'key' and back['code'] not in KEY_CODES:
-				return f'{back["code"]} can not be used as BACK, pick another button'
-			back['evdev'] = MOUSE_CODES[back['code']] if back['kind'] == 'mouse' else KEY_CODES[back['code']] # backkey.py watches for this code
-			settings['device']  = {'id': device['id'], 'name': str(device.get('name', ''))[:200]}
-			settings['buttons'] = buttons
-			continue
-		elif key == 'menu': # The remote's MENU button, backkey.py turns it into F1 while Steam is in front
-			if value is not None:
-				if not isinstance(value, dict) or not ((value.get('kind') == 'mouse' and value.get('code') in MOUSE_CODES) or (value.get('kind') == 'key' and value.get('code') in KEY_CODES)):
-					return 'That button can not be used as MENU, pick another button'
-				value = {'kind': value['kind'], 'code': value['code'], 'evdev': MOUSE_CODES[value['code']] if value['kind'] == 'mouse' else KEY_CODES[value['code']]}
+		elif key == 'remotes':
+			if not isinstance(value, list) or len(value) > 8:
+				return 'bad remotes'
+			remotes = []
+			for remote in value:
+				if not isinstance(remote, dict) or not re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{4}', str(remote.get('id'))) or not isinstance(remote.get('buttons'), dict) or len(remote['buttons']) > 100:
+					return 'bad remote'
+				buttons = {}
+				for button, binding in remote['buttons'].items():
+					if not re.fullmatch(r'key:\d{1,3}|ir:0x[0-9a-f]{1,8}', button) or not isinstance(binding, dict) or not all(remote_action(binding.get(kind, 'none')) for kind in ('press', 'hold')) or binding.get('press', 'none') == 'none':
+						return 'That button can not do that'
+					buttons[button] = {'label': str(binding.get('label', ''))[:40], 'press': binding['press'], **({'hold': binding['hold']} if binding.get('hold', 'none') != 'none' else {})}
+				remotes.append({'id': remote['id'], 'name': str(remote.get('name', ''))[:200], 'buttons': buttons})
+			value = remotes
 		elif key == 'phone' and isinstance(value, bool):
 			settings['phone']['enabled'] = value
 			continue

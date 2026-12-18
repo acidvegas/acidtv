@@ -19,7 +19,6 @@ let saverTimer = null; // Switches the screensaver to its next mode
 let ansiFonts  = []; // TheDraw font glyphs from the tdfiglet collection, from data/ansi.json
 let audio      = null; // Web Audio context for the UI sounds, made on first use
 let hovered    = null; // Last element the pointer sounded on
-let remote     = {}; // Saved remote setup: which device it is and which button does what
 let config     = {units: 'f', clock: '12', setup: true}; // Temperature units, clock style and whether the first run setup is done
 let settings   = null; // Last answer from api/settings while the Settings screen is open
 let settingsTab = 'location';
@@ -28,8 +27,8 @@ let browsing   = null; // Folder picker in Settings: {title, path, data, pick}
 let wizardShown = false; // The first run setup opens by itself once per page load
 let oskDone    = null; // What Done on the on-screen keyboard does
 let errorsShown = new Set(); // config.json problems already shown
-let mapping    = null; // Remote setup in progress: {device, actions, step, buttons, ready}
-let mappedAt   = 0; // When the last remote setup finished, so its BACK press does not also go back
+let learn      = null; // Waiting for remote buttons from remote.py: {mode: setup or bind, step, since, device, buttons, last}
+let picking    = null; // Picking what a remote button does: {press, step: press or hold, binding}
 let padPointer = null; // Pointer position when the highlight last moved, so air mouse jitter does not clear it
 
 const SAVER_NAMES = ['ACID TV', 'ACID TV', 'ACID TV', 'HACK THE PLANET']; // What the saver spells out, picked again on every mode change
@@ -673,8 +672,8 @@ const WEATHER_CODES  = { // WMO weather code: [description, icon, home screen ef
 	80: ['Light showers', 'rain', 'rain'], 81: ['Showers', 'rain', 'rain'], 82: ['Heavy showers', 'rain', 'rain'], 85: ['Snow showers', 'snow', 'snow'], 86: ['Heavy snow showers', 'snow', 'snow'],
 	95: ['Thunderstorm', 'storm', 'storm'], 96: ['Thunderstorm, hail', 'storm', 'storm'], 99: ['Thunderstorm, hail', 'storm', 'storm'],
 };
-const REMOTE_ACTIONS  = ['up', 'down', 'left', 'right', 'ok', 'back'];
-const REMOTE_NAMES    = {up: 'UP', down: 'DOWN', left: 'LEFT', right: 'RIGHT', ok: 'OK', back: 'BACK', menu: 'MENU'};
+const SETUP_STEPS     = ['up', 'down', 'left', 'right', 'ok', 'back']; // Buttons Set up a remote asks for in order
+const ACTION_NAMES    = {up: 'Up', down: 'Down', left: 'Left', right: 'Right', ok: 'OK', click: 'Click', back: 'Back', quit: 'Quit app', home: 'Home', menu: 'Menu', play_pause: 'Play / pause', stop: 'Stop', seek_forward: 'Seek forward', seek_back: 'Seek back', next: 'Next', previous: 'Previous', volume_up: 'Volume up', volume_down: 'Volume down', mute: 'Mute', sleep: 'Sleep', screen_off: 'Screen off', voice: 'Voice search', mouse_mode: 'Pointer on / off'};
 const SETTINGS_TABS   = [['location', 'Weather & clock'], ['streaming', 'Streaming'], ['games', 'Games'], ['local', 'Videos & music'], ['remote', 'Remote'], ['phone', 'Phone remote'], ['system', 'System'], ['diagnostics', 'Diagnostics']];
 const WIZARD_STEPS    = ['welcome', 'remote', 'location', 'streaming', 'done'];
 const OSK_ROWS        = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm,.-'];
@@ -685,7 +684,7 @@ const EMPTY           = { // What an empty grid says
 	watch   : 'Nothing to watch yet. Turn on your streaming services in Settings.',
 	social  : 'No chat sites yet. Add some to social in config.json.',
 };
-const REMOTE_DEFAULTS = {up: {kind: 'key', code: 'ArrowUp'}, down: {kind: 'key', code: 'ArrowDown'}, left: {kind: 'key', code: 'ArrowLeft'}, right: {kind: 'key', code: 'ArrowRight'}, ok: {kind: 'mouse', code: 0}, back: {kind: 'mouse', code: 2}}; // An air mouse: d-pad arrows, OK left click, BACK right click
+const PAD_KEYS        = {ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'a', NumpadEnter: 'a'}; // Keys remote.py sends for the remote's arrows and OK
 const SAVER_COLORS   = ['#00e0ff', '#8b5cff', '#ff4d8d', '#ffc371', '#00f5a0', '#ff5f6d', '#ffd200', '#4facfe'];
 
 let timeFormat = new Intl.DateTimeFormat(undefined, {hour: 'numeric', minute: '2-digit'}); // Rebuilt by setFormats once the settings load
@@ -1277,8 +1276,8 @@ function padAction(key) {
 function padBack() {
 	sound('back');
 	const view = document.querySelector('.view:not(.hidden)').id;
-	if (mapping || browsing) { // Leave a remote setup or the folder picker, every remote button is being recorded during a setup
-		mapping  = null;
+	if (picking || browsing) { // Leave picking a button's action or the folder picker
+		picking  = null;
 		browsing = null;
 		settingsDraw();
 	} else if (!document.getElementById('osk').classList.contains('hidden'))
@@ -1384,35 +1383,6 @@ async function post(path, body) {
 function rainbow(v) {
 	const a = v / 40.7; // Smooth rainbow from any number, as [r, g, b]
 	return [128 + 127 * Math.sin(a), 128 + 127 * Math.sin(a + 2.09), 128 + 127 * Math.sin(a + 4.19)];
-}
-
-function remoteAction(kind, code) {
-	const buttons = {...REMOTE_DEFAULTS, ...remote.buttons};
-	return REMOTE_ACTIONS.find(action => action !== 'back' && buttons[action].kind === kind && buttons[action].code === code); // BACK reaches the page as Alt+Left from backkey.py
-}
-
-function remoteCapture(event) {
-	if (!mapping)
-		return;
-	if (event.type === 'click' || event.type === 'auxclick' || event.type === 'contextmenu' || event.altKey || Date.now() < mapping.ready) { // Swallow the clicks that follow a press, Alt+Left from backkey.py and the press that started the setup
-		event.preventDefault();
-		event.stopImmediatePropagation();
-		return;
-	}
-	event.preventDefault();
-	event.stopImmediatePropagation();
-	onActivity();
-	sound('click');
-	mapping.buttons[mapping.actions[mapping.step++]] = event.type === 'keydown' ? {kind: 'key', code: event.code} : {kind: 'mouse', code: event.button};
-	mapping.ready = Date.now() + 300;
-	if (mapping.step < mapping.actions.length)
-		return settingsDraw();
-	const done = mapping;
-	mapping    = null;
-	mappedAt   = Date.now();
-	if (done.buttons.menu)
-		return settingsSave({menu: done.buttons.menu}, 'Menu button saved');
-	settingsSave({remote: {device: {id: done.device.id, name: done.device.name}, buttons: done.buttons}}, 'Remote saved');
 }
 
 function romsFilter() {
@@ -1656,7 +1626,8 @@ async function settingsDraw() {
 	const focus = [...body.querySelectorAll('button, input')].indexOf(document.querySelector('.pad-focus')); // Keep the highlight in place across a redraw
 	document.getElementById('settings-tabs').replaceChildren(...(wizard < 0 ? SETTINGS_TABS.map(([id, name]) => make('button', {className: id === settingsTab ? 'tab active' : 'tab', textContent: name, onclick: () => {
 		settingsTab = id;
-		mapping     = null;
+		learnStop();
+		picking     = null;
 		browsing    = null;
 		settingsDraw();
 	}})) : [make('div', {className: 'wizard-step', textContent: `Setup  ${wizard + 1} / ${WIZARD_STEPS.length}`})]));
@@ -1664,7 +1635,7 @@ async function settingsDraw() {
 	if (!settings)
 		return;
 	await (browsing ? settingsBrowse : {welcome: settingsWelcome, done: settingsDone, location: settingsLocation, streaming: settingsStreaming, games: settingsGames, local: settingsLocal, remote: settingsRemote, phone: settingsPhone, system: settingsSystem, diagnostics: settingsDiagnostics}[step || settingsTab])(body);
-	if (wizard >= 0 && step !== 'welcome' && step !== 'done' && !mapping)
+	if (wizard >= 0 && step !== 'welcome' && step !== 'done' && !learn && !picking)
 		body.append(make('div', {className: 'settings-row wizard-nav'}, make('button', {className: 'pill', textContent: 'Back', onclick: () => wizardGo(-1)}), make('button', {className: 'pill primary', textContent: 'Next', onclick: () => wizardGo(1)})));
 	const targets = [...body.querySelectorAll('button, input')];
 	if (focus >= 0 && targets.length)
@@ -1752,7 +1723,6 @@ function settingsGames(body) {
 async function settingsLoad() {
 	try {
 		settings = await (await fetch('api/settings')).json();
-		remote   = {device: settings.settings.device, buttons: settings.settings.buttons};
 	} catch (e) {
 		toast('ACID TV server is not responding');
 	}
@@ -1798,7 +1768,8 @@ function settingsLocation(body) {
 
 async function settingsOpen(tab = settingsTab) {
 	const usingPad = document.querySelector('.pad-focus');
-	mapping     = null;
+	learnStop();
+	picking     = null;
 	browsing    = null;
 	settingsTab = tab;
 	show('settings');
@@ -1833,27 +1804,123 @@ function settingsPhone(body) {
 }
 
 function settingsRemote(body) {
-	const current = settings.settings.device;
+	const remotes = settings.settings.remotes;
 	body.append(make('h2', {textContent: 'Remote'}));
-	if (mapping) {
-		body.append(make('div', {className: 'remote-prompt'}, make('span', {textContent: `${mapping.device.name}: press this button on the remote`}), make('b', {textContent: REMOTE_NAMES[mapping.actions[mapping.step]]})));
+	if (learn) {
+		const asking = learn.mode === 'setup' ? ACTION_NAMES[SETUP_STEPS[learn.step]].toUpperCase() : 'ANY BUTTON';
+		body.append(make('div', {className: 'remote-prompt'},
+			make('span', {textContent: learn.mode === 'setup' ? `${learn.device ? learn.device.name : 'Your remote'}: press this button` : 'Press the button you want to set up, on any remote'}),
+			make('b', {textContent: asking}),
+			make('span', {className: 'settings-note', textContent: 'Stops by itself after 15 seconds without a press'})));
 		return;
 	}
-	body.append(
-		make('p', {className: 'settings-note', textContent: current ? `Set up for ${current.name}. Pick a device to set it up again.` : 'A typical air mouse works already: arrows move, left click is OK, right click is BACK. If yours is different, pick it and press each button it asks for.'}),
-		make('div', {className: 'settings-list'}, ...settings.devices.map(device => make('button', {className: current && current.id === device.id ? 'pill active' : 'pill', textContent: device.name, onclick: () => {
-			mapping = {device, actions: REMOTE_ACTIONS, step: 0, buttons: {}, ready: Date.now() + 500};
-			settingsDraw();
-		}}))));
-	if (current)
-		body.append(make('div', {className: 'settings-row'}, make('button', {className: 'pill', textContent: 'Back to the air mouse defaults', onclick: () => settingsSave({remote: null}, 'Remote reset')})));
-	const menu = settings.settings.menu; // Opens the menu in Steam Big Picture
-	body.append(make('div', {className: 'settings-row'}, make('span', {className: 'settings-label', textContent: 'Steam menu button'}),
-		make('button', {className: menu ? 'pill active' : 'pill', textContent: menu ? 'Set again' : 'Set', onclick: () => {
-			mapping = {device: current || {name: 'Remote'}, actions: ['menu'], step: 0, buttons: {}, ready: Date.now() + 500};
-			settingsDraw();
-		}}),
-		...(menu ? [make('button', {className: 'pill', textContent: 'Clear', onclick: () => settingsSave({menu: null}, 'Menu button cleared')})] : [])));
+	if (picking) {
+		const press   = picking.press;
+		const choices = [...(picking.step === 'hold' || picking.binding.press ? [['none', picking.step === 'hold' ? 'Nothing' : 'Nothing, remove it']] : []), ...Object.entries(ACTION_NAMES), ...Object.values(items).filter(item => !item.view).map(item => [`tile:${item.id}`, `Open ${item.name}`])];
+		body.append(
+			make('p', {className: 'settings-note', textContent: `${press.label} on ${press.name}: ${picking.step === 'press' ? 'what should a press do?' : `a press does ${actionName(picking.binding.press)}, what should holding it do?`}`}),
+			make('div', {className: 'settings-list'}, ...choices.map(([action, name]) => make('button', {className: picking.binding[picking.step] === action ? 'pill active' : 'pill', textContent: name, onclick: () => pickAction(action)}))));
+		return;
+	}
+	body.append(make('p', {className: 'settings-note', textContent: remotes.length ? 'Pick a button to change it. Every button works in every app: BACK goes back in Steam, the video player and games too. A HOME key brings ACID TV back unless you give it something else.' : 'A typical air mouse works already: arrows move, left click is OK, right click is BACK. Set up a remote to use any remote, IR receiver or keyboard, and give any button any action.'}),
+		make('div', {className: 'settings-row'},
+			make('button', {className: 'pill primary', textContent: 'Set up a remote', onclick: () => learnStart('setup')}),
+			make('button', {className: 'pill', textContent: 'Set up one button', onclick: () => learnStart('bind')})));
+	for (const remote of remotes) {
+		body.append(make('h3', {textContent: remote.name || remote.id}),
+			make('div', {className: 'settings-list'}, ...Object.entries(remote.buttons).map(([button, binding]) => make('button', {className: 'pill', textContent: `${binding.label || button}: ${actionName(binding.press)}${binding.hold ? `, hold: ${actionName(binding.hold)}` : ''}`, onclick: () => {
+				picking = {press: {id: remote.id, name: remote.name, button, label: binding.label || button}, step: 'press', binding: {...binding}};
+				settingsDraw();
+			}}))),
+			make('div', {className: 'settings-row'}, make('button', {className: 'pill', textContent: `Remove ${remote.name || remote.id}`, onclick: () => settingsSave({remotes: remotes.filter(other => other !== remote)}, 'Remote removed')})));
+	}
+}
+
+function actionName(action) {
+	return action.startsWith('tile:') ? `Open ${items[action.slice(5)] ? items[action.slice(5)].name : action.slice(5)}` : ACTION_NAMES[action] || action;
+}
+
+function pickAction(action) {
+	sound('click');
+	if (picking.step === 'press' && action !== 'none') {
+		picking.binding = {...picking.binding, press: action};
+		picking.step    = 'hold';
+		return settingsDraw();
+	}
+	const {press, binding, step} = picking;
+	picking = null;
+	const remotes = settings.settings.remotes.map(remote => ({...remote, buttons: {...remote.buttons}}));
+	let remote    = remotes.find(found => found.id === press.id);
+	if (!remote)
+		remotes.push(remote = {id: press.id, name: press.name, buttons: {}});
+	if (step === 'press') // Nothing: the button goes back to what it does on its own
+		delete remote.buttons[press.button];
+	else
+		remote.buttons[press.button] = {label: press.label, press: binding.press, ...(action !== 'none' ? {hold: action} : {})};
+	settingsSave({remotes: remotes.filter(found => Object.keys(found.buttons).length)}, step === 'press' ? 'Button removed' : 'Button saved');
+}
+
+function learnPoll(current) {
+	if (learn !== current)
+		return;
+	if (Date.now() - current.last > 15000) { // Nobody pressed anything
+		learnStop();
+		toast('No button pressed, stopped waiting');
+		return settingsDraw();
+	}
+	post('api/remote/learn', {on: true, since: current.since}).then(res => {
+		if (learn !== current)
+			return;
+		if (!res) {
+			learnStop();
+			return settingsDraw();
+		}
+		current.since = res.next;
+		for (const press of res.presses)
+			if (learn === current)
+				learnPress(press);
+		setTimeout(() => learnPoll(current), 250);
+	});
+}
+
+function learnPress(press) {
+	sound('click');
+	learn.last = Date.now();
+	if (learn.mode === 'bind') {
+		const remote = settings.settings.remotes.find(found => found.id === press.id);
+		learnStop();
+		picking = {press, step: 'press', binding: {...(remote && remote.buttons[press.button])}};
+		return settingsDraw();
+	}
+	if (learn.device && press.id !== learn.device.id)
+		return toast(`That was ${press.name}, press it on ${learn.device.name}`);
+	if (learn.buttons[press.button])
+		return toast(`${press.label} is already ${ACTION_NAMES[learn.buttons[press.button].press]}, press another button`);
+	learn.device = learn.device || {id: press.id, name: press.name};
+	const action = SETUP_STEPS[learn.step++];
+	learn.buttons[press.button] = {label: press.label, press: action === 'ok' && press.button === 'key:272' ? 'click' : action}; // An air mouse OK is its left click, keep it a click
+	if (learn.step < SETUP_STEPS.length)
+		return settingsDraw();
+	const done    = learn;
+	learnStop();
+	const old     = settings.settings.remotes.find(found => found.id === done.device.id);
+	const kept    = Object.fromEntries(Object.entries(old ? old.buttons : {}).filter(([button, binding]) => !done.buttons[button] && !SETUP_STEPS.includes(binding.press) && binding.press !== 'click')); // Extra buttons stay, the old arrows, OK and BACK go
+	const remotes = [...settings.settings.remotes.filter(found => found.id !== done.device.id), {id: done.device.id, name: done.device.name, buttons: {...done.buttons, ...kept}}];
+	settingsSave({remotes}, 'Remote saved');
+}
+
+function learnStart(mode) { // remote.py reports every button instead of acting on it until learnStop
+	sound('click');
+	learn = {mode, step: 0, since: null, device: null, buttons: {}, last: Date.now()};
+	settingsDraw();
+	learnPoll(learn);
+}
+
+function learnStop() {
+	if (!learn)
+		return;
+	learn = null;
+	post('api/remote/learn', {on: false});
 }
 
 async function settingsSave(change, message) {
@@ -2095,7 +2162,8 @@ function weatherFrame(now) {
 
 function wizardGo(step) {
 	wizard += step;
-	mapping = null;
+	learnStop();
+	picking = null;
 	if (wizard < 0)
 		wizard = 0;
 	if (wizard < WIZARD_STEPS.length)
@@ -2114,34 +2182,22 @@ async function wizardStart() {
 	settingsDraw();
 }
 
-for (const event of ['keydown', 'mousedown', 'click', 'auxclick', 'contextmenu']) // Registered first: while the remote is being set up every press is recorded, not acted on
-	document.addEventListener(event, remoteCapture, true);
-
 document.addEventListener('keydown', event => { // Remote buttons that send keys, registered before onActivity so the first press only wakes the saver
-	if (event.altKey && event.key === 'ArrowLeft') { // backkey.py turns the remote BACK button into browser Back, which here means the B button
+	if (event.altKey && event.key === 'ArrowLeft') { // remote.py turns the remote BACK button into browser Back, which here means the B button
 		event.preventDefault();
-		if (Date.now() - mappedAt > 1000)
-			padAction('b');
+		padAction('b');
 		return;
 	}
-	const action = !event.altKey && remoteAction('key', event.code);
-	if (!action || (event.target.matches('input') && (action === 'left' || action === 'right' || action === 'ok'))) // Typing in the search box still works
+	const action = !event.altKey && PAD_KEYS[event.code];
+	if (!action || (event.target.matches('input') && (action === 'left' || action === 'right' || action === 'a'))) // Typing in the search box still works
 		return;
 	event.preventDefault();
-	padAction(action === 'ok' ? 'a' : action);
+	padAction(action);
 }, true);
 
-document.addEventListener('mousedown', event => { // Remote buttons that send mouse buttons other than the left click
-	const action = event.button !== 0 && remoteAction('mouse', event.button);
-	if (!action)
-		return;
-	event.preventDefault();
-	padAction(action === 'ok' ? 'a' : action);
-}, true);
-
-document.addEventListener('click', event => { // When OK is the left click, aim it at the highlight while there is one
+document.addEventListener('click', event => { // An air mouse OK is the left click, aim it at the highlight while there is one
 	const el = document.querySelector('.pad-focus');
-	if (!event.isTrusted || !el || el.contains(event.target) || remoteAction('mouse', 0) !== 'ok')
+	if (!event.isTrusted || !el || el.contains(event.target))
 		return;
 	event.preventDefault();
 	event.stopImmediatePropagation();
