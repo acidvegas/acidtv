@@ -68,6 +68,9 @@ MUSIC_SOCKET  = RUNTIME / 'acidtv-music.sock' # IPC of the mpv that plays music 
 STEAM_DIRS    = [HOME / '.local/share/Steam', HOME / '.steam/steam', HOME / '.var/app/com.valvesoftware.Steam/.local/share/Steam', HOME / 'snap/steam/common/.local/share/Steam']
 FLATPAK_APPS  = [HOME / '.local/share/flatpak/app', Path('/var/lib/flatpak/app')]
 FLATPAK_ICONS = Path('/var/lib/flatpak/exports/share/icons/hicolor') # App icons of system wide Flatpaks, by size
+STEAM_ART     = BASE / 'cache/steam' # Header art Steam had not cached, downloaded once, kept out of git
+STEAM_CDN     = 'https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/header.jpg'
+STEAM_MISSING = set() # Apps Steam's image server had no header for this run
 CUSTOM_LOGOS  = BASE / 'logos' # Logos for your own config.json tiles, kept out of git
 ANSI_DIR      = BASE / 'cache/ansi' # PNG renders of ANSI art from 16colo.rs for the ANSI theme, one folder per pack, kept out of git
 ANSI_SITE     = 'https://16colo.rs'
@@ -1851,17 +1854,32 @@ async def static(target: Path, path: str, headers: dict) -> tuple:
 
 def steam_art(appid: str) -> Path:
 	'''
-	Find the landscape header art Steam cached for a game
+	Find a game's landscape header art: the newest copy in Steam's own cache (it keeps them in hashed subfolders), else the one downloaded once from Steam's image server into cache/steam
 
 	:param appid: Steam app id
 	'''
 
 	folder = steam_dir() / 'appcache/librarycache' / appid
+	found  = [path for name in ('header.jpg', 'library_header.jpg') for path in folder.glob(f'**/{name}')] if folder.is_dir() else []
 
-	if (folder / 'header.jpg').is_file():
-		return folder / 'header.jpg'
+	if found:
+		return max(found, key=lambda path: path.stat().st_mtime)
 
-	return next(folder.glob('*/header.jpg'), next(folder.glob('*/library_header.jpg'), folder / 'header.jpg')) # Newer Steam keeps it in a hashed subfolder
+	saved = STEAM_ART / f'{appid}.jpg'
+
+	if not saved.is_file() and appid not in STEAM_MISSING:
+		try:
+			with urllib.request.urlopen(urllib.request.Request(STEAM_CDN.format(appid=appid), headers={'User-Agent': USER_AGENT}), timeout=8) as response:
+				data = response.read()
+			if data[:3] != b'\xff\xd8\xff': # Not a JPEG
+				raise ValueError('not an image')
+			STEAM_ART.mkdir(parents=True, exist_ok=True)
+			saved.write_bytes(data)
+		except (OSError, ValueError) as e:
+			STEAM_MISSING.add(appid) # Asked once per run, not on every tile refresh
+			logging.info(f'no header art for steam app {appid}: {e}')
+
+	return saved
 
 
 def steam_command() -> list:
