@@ -1,0 +1,49 @@
+/* acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv) */
+/* themes/pinkdark.css - Kawaii dark: a deep plum night with glowing pink hearts and sparkles, candy coloured neon tiles, a bubbly font and a bouncy focus */
+
+:root { --bg: #1a0819; --glass: rgba(60, 18, 58, 0.6); --glass-hi: rgba(95, 28, 90, 0.7); --line: rgba(255, 143, 199, 0.55); --text: #ffd6ec; --muted: #d98bb8; --hot: #ff5fa8; --lilac: #c58bff; }
+
+html, body { font-family: 'Fredoka', sans-serif; font-weight: 500; color: var(--text); }
+#bg { display: none; }
+body::before { display: none; }
+
+#title .icon { stroke: var(--hot); filter: drop-shadow(0 0 1vh var(--hot)); }
+#title span { font-family: 'Fredoka', sans-serif; font-weight: 700; letter-spacing: 0.2vh; background: linear-gradient(180deg, #ffb3d9, #ff5fa8); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 1.2vh rgba(255, 95, 168, 0.7)); }
+#title span::after { content: ' \2661'; } /* ♡ */
+#brand small { font-family: 'Fredoka', sans-serif; font-weight: 600; letter-spacing: 0.5vh; color: var(--lilac); }
+#devices { border-color: var(--line); background: rgba(40, 10, 40, 0.6); }
+.dev .icon { stroke: #8a4f78; }
+.dev.ok .icon { stroke: var(--hot); }
+#weather .icon { stroke: var(--lilac); }
+#time, #weather-temp { font-family: 'Fredoka', sans-serif; font-weight: 700; color: #ff8fc7; text-shadow: 0 0 1.5vh rgba(255, 95, 168, 0.7); }
+#date, #weather-desc { color: var(--lilac); font-weight: 600; }
+
+#home-search { border: 0.35vh solid var(--line); background: rgba(40, 10, 40, 0.7); color: var(--muted); box-shadow: 0 0 2.5vh rgba(255, 95, 168, 0.25); }
+#home-search .icon { stroke: var(--hot); }
+#home-search::after { content: '\2728'; margin-left: auto; } /* ✨ */
+
+/* Glossy candy tiles glowing at the edges, each a different neon pastel */
+.tile { --glow: #ff5fa8; position: relative; border: 0.4vh solid color-mix(in srgb, var(--glow) 75%, #ffffff); border-radius: 4vh; background: linear-gradient(165deg, color-mix(in srgb, var(--glow) 30%, #2a0d2b), #22091f 70%); box-shadow: 0 0 2.5vh color-mix(in srgb, var(--glow) 45%, transparent), inset 0 -1vh 2vh color-mix(in srgb, var(--glow) 25%, transparent); overflow: hidden; }
+.tile::after { content: ''; position: absolute; left: 8%; right: 8%; top: 4%; height: 30%; border-radius: 4vh; background: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0)); pointer-events: none; } /* The shine */
+.row .tile:nth-child(2) { --glow: #c58bff; }
+.row .tile:nth-child(3) { --glow: #6ff0d0; }
+.row .tile:nth-child(4) { --glow: #ffb36f; }
+.tile:hover { transform: translateY(-0.8vh) scale(1.04); box-shadow: 0 0 4vh color-mix(in srgb, var(--glow) 70%, transparent), inset 0 -1vh 2vh color-mix(in srgb, var(--glow) 25%, transparent); }
+.tile.big .icon { stroke: color-mix(in srgb, var(--glow) 70%, #ffffff) !important; stroke-width: 1.8; filter: drop-shadow(0 0 1.2vh var(--glow)); }
+.tile .label { font-family: 'Fredoka', sans-serif; font-weight: 600; color: #ffe6f3; }
+.tile.big:hover .label { background: none; color: #ffffff; }
+.grid .tile { border-radius: 2.6vh; }
+.grid .tile img, .grid .tile .noart, .grid .tile .brand { background: rgba(20, 5, 20, 0.6); }
+.grid .tile .noart .icon { stroke: var(--hot) !important; }
+
+.tab, #settings-tabs .tab, .pill, #back { border: 0.3vh solid var(--line); border-radius: 4vh; background: rgba(40, 10, 40, 0.7); color: var(--text); font-weight: 600; }
+.tab.active, .pill.active, .pill.primary { background: linear-gradient(135deg, #ff5fa8, #c58bff); color: #ffffff; box-shadow: 0 0 2.5vh rgba(255, 95, 168, 0.55); }
+.settings-note { color: var(--muted); }
+#settings-body h2, #settings-body h3 { color: #ff8fc7; }
+
+/* Focus bounces, with a glowing pink ring and a sparkle */
+.pad-focus { outline: 0.5vh solid #ffb3d9 !important; outline-offset: 0.4vh; box-shadow: 0 0 3vh rgba(255, 95, 168, 0.8), 0 0 7vh rgba(197, 139, 255, 0.45) !important; }
+.tile.pad-focus { animation: pink-bounce 0.9s ease-in-out infinite; }
+.tile.pad-focus::before { content: '\2726'; position: absolute; top: 1vh; right: 1.4vw; z-index: 2; font-size: 3.4vh; color: #ffffff; text-shadow: 0 0 1vh #ff5fa8; animation: pink-twinkle 1.2s ease-in-out infinite; } /* ✦ */
+@keyframes pink-bounce { 0%, 100% { transform: translateY(-0.6vh) scale(1.06); } 50% { transform: translateY(-1.6vh) scale(1.08); } }
+@keyframes pink-twinkle { 50% { opacity: 0.3; transform: scale(0.7) rotate(20deg); } }

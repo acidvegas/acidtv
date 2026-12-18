@@ -40,3 +40,23 @@ body::before { display: none; }
 .grid .tile:hover .label, .grid .tile.pad-focus .label { color: var(--ps-blue); }
 .pad-focus { outline: none !important; box-shadow: none !important; color: var(--ps-blue) !important; text-shadow: 0 0 1.5vh rgba(63, 182, 255, 0.55); }
 .grid .tile.pad-focus { border-color: rgba(63, 182, 255, 0.6); transform: none; }
+
+/* Browsing games, streaming and chat looks like the memory card screen: grey fog, floating icons, the highlighted one spinning over a glow with its name in yellow */
+html:has(#view-arcade:not(.hidden), #view-watch:not(.hidden), #view-social:not(.hidden)) { background: radial-gradient(ellipse at 50% 55%, #aeaa9d 0%, #84806f 40%, #43413a 85%, #1f1e1b); }
+body:has(#view-arcade:not(.hidden), #view-watch:not(.hidden), #view-social:not(.hidden)) #theme-bg, body:has(#view-arcade:not(.hidden), #view-watch:not(.hidden), #view-social:not(.hidden)) #back { display: none !important; }
+body:has(#view-arcade:not(.hidden), #view-watch:not(.hidden), #view-social:not(.hidden)) header::before { content: 'Memory Card (PS2)/1\A ACID TV'; white-space: pre; padding-left: 5vh; font-size: 3vh; line-height: 1.1; color: #ffffff; text-shadow: 0 0 0.3vh #000000, 0.15vh 0.15vh 0 #000000; background: linear-gradient(#2a2a2a, #111111) left 0.4vh / 3.6vh 3.6vh no-repeat; }
+body:has(#view-arcade:not(.hidden), #view-watch:not(.hidden), #view-social:not(.hidden)) #hero { display: block; position: fixed; top: 3.5vh; right: 4vw; z-index: 5; pointer-events: none; }
+body:has(#view-arcade:not(.hidden), #view-watch:not(.hidden), #view-social:not(.hidden))::after { content: '\2715  Enter          \25CB  Back'; position: fixed; left: 0; right: 0; bottom: 3.5vh; text-align: center; white-space: pre; font-size: 3vh; color: #ffffff; text-shadow: 0 0 0.3vh #000000, 0.15vh 0.15vh 0 #000000; }
+#hero-art, #hero-sub { display: none; }
+#hero-title { max-width: 40vw; font-size: 4.2vh; font-weight: 500; text-align: right; color: #ffe14d; text-shadow: 0 0 0.3vh #000000, 0.2vh 0.2vh 0 #000000; }
+#view-arcade .tab { color: #ffffff; text-shadow: 0 0 0.3vh #000000, 0.15vh 0.15vh 0 #000000; }
+#view-arcade .tab.active { color: #ffe14d; }
+#view-arcade .grid, #view-watch .grid, #view-social .grid { grid-template-columns: repeat(6, 1fr); gap: 4vh 2vw; padding: 4vh 3vw; perspective: 80vh; }
+#view-arcade .grid .tile, #view-watch .grid .tile, #view-social .grid .tile { position: relative; overflow: visible; border: none; background: none; box-shadow: none; }
+#view-arcade .grid .tile .label, #view-watch .grid .tile .label, #view-social .grid .tile .label { display: none; }
+#view-arcade .grid .tile > :first-child, #view-watch .grid .tile > :first-child, #view-social .grid .tile > :first-child { position: relative; z-index: 1; background: none !important; filter: drop-shadow(0 1vh 1.2vh rgba(0, 0, 0, 0.55)); }
+.grid .tile .noart .icon { stroke: #ffffff !important; }
+.grid .tile.pad-focus { border: none; outline: none !important; }
+.grid .tile.pad-focus::after { content: ''; position: absolute; left: 50%; top: 60%; width: 16vh; height: 16vh; transform: translate(-50%, -50%); background: radial-gradient(circle, #ffffff 0%, rgba(255, 255, 255, 0.85) 18%, rgba(255, 250, 230, 0.35) 40%, rgba(255, 255, 255, 0) 68%); }
+.grid .tile.pad-focus > :first-child { animation: ps2-spin 5s linear infinite; }
+@keyframes ps2-spin { to { transform: rotateY(360deg); } }

@@ -689,7 +689,7 @@ const EMPTY           = { // What an empty grid says
 };
 const PAD_KEYS        = {ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'a', NumpadEnter: 'a'}; // Keys remote.py sends for the remote's arrows and OK
 const SAVER_COLORS   = ['#00e0ff', '#8b5cff', '#ff4d8d', '#ffc371', '#00f5a0', '#ff5f6d', '#ffd200', '#4facfe'];
-const THEMES         = [['acid', 'ACID'], ['appletv', 'Apple TV style'], ['googletv', 'Google TV style'], ['xbox', 'Xbox style'], ['steam', 'Steam Big Picture style'], ['ps2', 'PS2 style'], ['synthwave', 'Synthwave'], ['roku', 'Roku style'], ['crt', 'Amber CRT'], ['ansi', 'ANSI / BBS'], ['pink', 'Kawaii pink'], ['oled', 'OLED black']];
+const THEMES         = [['acid', 'ACID'], ['appletv', 'Apple TV style'], ['googletv', 'Google TV style'], ['xbox', 'Xbox style'], ['steam', 'Steam Big Picture style'], ['ps2', 'PS2 style'], ['synthwave', 'Synthwave'], ['roku', 'Roku style'], ['crt', 'Amber CRT'], ['ansi', 'ANSI / BBS'], ['pink', 'Kawaii pink'], ['pinkdark', 'Kawaii dark'], ['acidcyan', 'ACID cyan'], ['oled', 'OLED black']];
 const THEME_BG       = { // Animated backgrounds drawn on #theme-bg: init(s) once, frame(s, ctx, dt, t) every frame
 	synthwave: {
 		init(s) {
@@ -888,42 +888,8 @@ const THEME_BG       = { // Animated backgrounds drawn on #theme-bg: init(s) onc
 			}
 		},
 	},
-	pink: {
-		init(s) {
-			s.floaters = Array.from({length: 46}, (_, i) => ({x: Math.random(), y: Math.random(), size: 0.008 + Math.random() * 0.02, v: 0.01 + Math.random() * 0.03, kind: i % 3, phase: Math.random() * 9, hue: ['#ff8fc7', '#ffb3d9', '#d9a8ff', '#ffffff'][i % 4]}));
-		},
-		frame(s, ctx, dt, t) { // Pastel pink and lavender with hearts, sparkles and bubbles floating up
-			const bg = ctx.createLinearGradient(0, 0, s.w, s.h);
-			bg.addColorStop(0, '#ffd1e8');
-			bg.addColorStop(0.5, '#ffe4f1');
-			bg.addColorStop(1, '#e6d4ff');
-			ctx.fillStyle = bg;
-			ctx.fillRect(0, 0, s.w, s.h);
-			for (const f of s.floaters) {
-				f.y -= f.v * dt;
-				if (f.y < -0.05)
-					f.y = 1.05;
-				const x = (f.x + Math.sin(t * 0.6 + f.phase) * 0.02) * s.w, y = f.y * s.h, r = f.size * s.h;
-				ctx.globalAlpha = 0.55 + 0.35 * Math.sin(t * 2 + f.phase);
-				ctx.fillStyle   = f.hue;
-				ctx.beginPath();
-				if (f.kind === 0) { // Heart
-					ctx.moveTo(x, y + r * 0.9);
-					ctx.bezierCurveTo(x - r * 1.6, y - r * 0.2, x - r * 0.7, y - r * 1.4, x, y - r * 0.5);
-					ctx.bezierCurveTo(x + r * 0.7, y - r * 1.4, x + r * 1.6, y - r * 0.2, x, y + r * 0.9);
-				} else if (f.kind === 1) { // Four point sparkle
-					for (let k = 0; k < 8; k++) {
-						const a = k * Math.PI / 4 + t * 0.5, len = k % 2 ? r * 0.3 : r * 1.2;
-						ctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
-					}
-				} else { // Bubble
-					ctx.arc(x, y, r * 0.7, 0, Math.PI * 2);
-				}
-				ctx.fill();
-			}
-			ctx.globalAlpha = 1;
-		},
-	},
+	pink    : kawaii(['#ffd1e8', '#ffe4f1', '#e6d4ff'], ['#ff8fc7', '#ffb3d9', '#d9a8ff', '#ffffff']),
+	pinkdark: kawaii(['#1a0819', '#2a0d2b', '#180a2e'], ['#ff5fa8', '#ff9ccf', '#c58bff', '#ffd6ec']),
 	ansi: {
 		init(s) {
 			s.scroller = ansiScroller();
@@ -954,6 +920,43 @@ function actionName(action) {
 	return action.startsWith('tile:') ? `Open ${items[action.slice(5)] ? items[action.slice(5)].name : action.slice(5)}` : ACTION_NAMES[action] || action;
 }
 
+function kawaii(stops, colors) { // A floating hearts, sparkles and bubbles background over a three colour gradient
+	return {
+		init(s) {
+			s.floaters = Array.from({length: 46}, (_, i) => ({x: Math.random(), y: Math.random(), size: 0.008 + Math.random() * 0.02, v: 0.01 + Math.random() * 0.03, kind: i % 3, phase: Math.random() * 9, hue: colors[i % colors.length]}));
+		},
+		frame(s, ctx, dt, t) {
+			const bg = ctx.createLinearGradient(0, 0, s.w, s.h);
+			stops.forEach((stop, i) => bg.addColorStop(i / (stops.length - 1), stop));
+			ctx.fillStyle = bg;
+			ctx.fillRect(0, 0, s.w, s.h);
+			for (const f of s.floaters) {
+				f.y -= f.v * dt;
+				if (f.y < -0.05)
+					f.y = 1.05;
+				const x = (f.x + Math.sin(t * 0.6 + f.phase) * 0.02) * s.w, y = f.y * s.h, r = f.size * s.h;
+				ctx.globalAlpha = 0.55 + 0.35 * Math.sin(t * 2 + f.phase);
+				ctx.fillStyle   = f.hue;
+				ctx.beginPath();
+				if (f.kind === 0) { // Heart
+					ctx.moveTo(x, y + r * 0.9);
+					ctx.bezierCurveTo(x - r * 1.6, y - r * 0.2, x - r * 0.7, y - r * 1.4, x, y - r * 0.5);
+					ctx.bezierCurveTo(x + r * 0.7, y - r * 1.4, x + r * 1.6, y - r * 0.2, x, y + r * 0.9);
+				} else if (f.kind === 1) { // Four point sparkle
+					for (let k = 0; k < 8; k++) {
+						const a = k * Math.PI / 4 + t * 0.5, len = k % 2 ? r * 0.3 : r * 1.2;
+						ctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
+					}
+				} else { // Bubble
+					ctx.arc(x, y, r * 0.7, 0, Math.PI * 2);
+				}
+				ctx.fill();
+			}
+			ctx.globalAlpha = 1;
+		},
+	};
+}
+
 function ansiScroller() { // ANSI art from api/ansi, one piece after another scrolling up like a BBS
 	const s = {strips: [], list: [], asked: -1e9, loading: false};
 	s.draw  = (ctx, w, h, dt, alpha, credit) => {
@@ -963,7 +966,8 @@ function ansiScroller() { // ANSI art from api/ansi, one piece after another scr
 		}
 		const last = s.strips[s.strips.length - 1];
 		if (!s.loading && s.list.length && (!last || last.top + last.height < h * 1.5)) {
-			const piece = s.list[Math.floor(Math.random() * s.list.length)];
+			s.first     = s.first || s.list.filter(piece => piece.pack === 'blocktronics_acid_trip' && piece.file.startsWith('we-ACiDTrip')).sort((a, b) => a.file.localeCompare(b.file)); // The long ACiD Trip scroller plays first, its slices in order
+			const piece = s.first.length ? s.first.shift() : s.list[Math.floor(Math.random() * s.list.length)];
 			const img   = new Image();
 			s.loading   = true;
 			img.onload  = () => {
@@ -975,7 +979,7 @@ function ansiScroller() { // ANSI art from api/ansi, one piece after another scr
 			img.src     = piece.url;
 		}
 		for (const strip of s.strips)
-			strip.top -= h * 0.09 * dt;
+			strip.top -= h * 0.13 * dt;
 		s.strips = s.strips.filter(strip => strip.top + strip.height > 0);
 		ctx.imageSmoothingEnabled = false; // Keep the blocks sharp
 		ctx.globalAlpha = alpha;
@@ -985,7 +989,7 @@ function ansiScroller() { // ANSI art from api/ansi, one piece after another scr
 		if (!credit)
 			return;
 		const shown = s.strips.find(strip => strip.top < h * 0.6 && strip.top + strip.height > h * 0.4);
-		const text  = shown ? `${shown.piece.file}  -  ${shown.piece.pack}  -  16colo.rs` : s.list.length ? '' : 'Downloading ANSI art from 16colo.rs...';
+		const text  = shown ? `${shown.piece.file.replace(/\.part\d+$/, '')}  -  ${shown.piece.pack}  -  16colo.rs` : s.list.length ? '' : 'Downloading ANSI art from 16colo.rs...';
 		if (!text)
 			return;
 		ctx.font = `${Math.round(h * 0.035)}px VT323, monospace`;
@@ -1284,7 +1288,7 @@ function glitchLogo(ctx, x, y, size, color, rot = 0, text = false, alpha = 1) {
 
 function heroSet(el) { // The banner some themes show: the highlighted tile's name, what is in it, its art and colour
 	const tile = el && el.closest && el.closest('.tile, #home-search');
-	if (!tile)
+	if (!tile || tile === themeFocus)
 		return;
 	themeFocus     = tile;
 	const hero     = document.getElementById('hero');
@@ -2326,7 +2330,7 @@ async function settingsSystem(body) {
 function settingsTheme(body) {
 	body.append(make('h2', {textContent: 'Theme'}),
 		make('p', {className: 'settings-note', textContent: 'Changes the look right away. The ones named after other TVs and consoles only borrow their layout and feel.'}),
-		make('div', {className: 'settings-list'}, ...THEMES.map(([id, name]) => make('button', {className: id === theme ? 'pill active' : 'pill', textContent: name, onclick: () => settingsSave({theme: id}, `${name} theme`)}))));
+		make('div', {className: 'settings-list'}, ...THEMES.map(([id, name]) => make('button', {className: id === settings.settings.theme ? 'pill active' : 'pill', textContent: name, onclick: () => settingsSave({theme: id}, `${name} theme`)}))));
 }
 
 function settingsWelcome(body) {

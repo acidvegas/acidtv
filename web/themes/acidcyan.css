@@ -1,0 +1,34 @@
+/* acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv) */
+/* themes/acidcyan.css - ACID cyan: the ACID look in black, cyan, white and green, with the roaming glows held to those colours */
+
+:root { --bg: #020405; --glass: rgba(6, 18, 20, 0.72); --glass-hi: rgba(10, 34, 38, 0.85); --text: #f2ffff; --muted: #8fb8bc; --a1: #00e5ff; --a2: #b8fff4; }
+
+/* The glows stay cyan, green and white instead of cycling every hue */
+#bg { animation: none; }
+#bg span:nth-child(1) { background: radial-gradient(circle, rgba(0, 229, 255, 0.45), transparent 62%); }
+#bg span:nth-child(2) { background: radial-gradient(circle, rgba(0, 255, 136, 0.35), transparent 62%); }
+#bg span:nth-child(3) { background: radial-gradient(circle, rgba(255, 255, 255, 0.14), transparent 60%); }
+#bg span:nth-child(4) { background: radial-gradient(circle, rgba(0, 190, 210, 0.3), transparent 60%); }
+
+/* The icon gradients */
+#g-brand stop:nth-child(1), #g-search stop:nth-child(1) { stop-color: #00e5ff; }
+#g-brand stop:nth-child(2) { stop-color: #ffffff; }
+#g-brand stop:nth-child(3), #g-search stop:nth-child(2) { stop-color: #00ff88; }
+#g-stream stop:nth-child(1), #g-social stop:nth-child(2) { stop-color: #00e5ff; }
+#g-stream stop:nth-child(2), #g-social stop:nth-child(1) { stop-color: #00ff88; }
+#g-arcade stop:nth-child(1), #g-desktop stop:nth-child(2) { stop-color: #ffffff; }
+#g-arcade stop:nth-child(2), #g-desktop stop:nth-child(1) { stop-color: #00e5ff; }
+
+.t-stream  { --a1: #00e5ff; --a2: #00ff88; }
+.t-arcade  { --a1: #ffffff; --a2: #00e5ff; }
+.t-social  { --a1: #00ff88; --a2: #00e5ff; }
+.t-search  { --a1: #00e5ff; --a2: #00ff88; }
+.t-desktop { --a1: #00e5ff; --a2: #ffffff; }
+.tab { --a1: #00e5ff; --a2: #00ff88; }
+
+#title .icon { filter: drop-shadow(0 0 1.2vh rgba(0, 229, 255, 0.6)); }
+#title span { background: linear-gradient(90deg, #00e5ff, #ffffff 50%, #00ff88); -webkit-background-clip: text; background-clip: text; }
+.pill.active { background: linear-gradient(135deg, #00e5ff, #00ff88); color: #001214; }
+.pill.primary { background: linear-gradient(135deg, #00ff88, #00e5ff); color: #001214; }
+.tab.active { color: #001214; }
+.pad-focus { outline-color: #00e5ff !important; box-shadow: 0 0 5vh rgba(0, 229, 255, 0.5) !important; }

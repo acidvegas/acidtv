@@ -5,6 +5,7 @@
 import asyncio
 import hashlib
 import hmac
+import glob
 import ipaddress
 import json
 import logging
@@ -20,6 +21,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import zlib
 
 from pathlib import Path
 
@@ -124,7 +126,7 @@ DEFAULTS      = { # Settings before anything is changed on the Settings screen
 	'phone'    : {'enabled': False, 'tokens': []},
 	'setup'    : False,
 }
-THEMES        = ('acid', 'appletv', 'googletv', 'xbox', 'steam', 'ps2', 'synthwave', 'roku', 'crt', 'ansi', 'pink', 'oled') # Looks the Settings screen offers, each but acid is web/themes/NAME.css
+THEMES        = ('acid', 'appletv', 'googletv', 'xbox', 'steam', 'ps2', 'synthwave', 'roku', 'crt', 'ansi', 'pink', 'pinkdark', 'acidcyan', 'oled') # Looks the Settings screen offers, each but acid is web/themes/NAME.css
 ACTIONS       = ('up', 'down', 'left', 'right', 'ok', 'click', 'back', 'quit', 'home', 'menu', 'play_pause', 'stop', 'seek_forward', 'seek_back', 'next', 'previous', 'volume_up', 'volume_down', 'mute', 'sleep', 'screen_off', 'voice', 'mouse_mode') # What remote.py can do with a button, plus tile:ID
 KEY_NAMES     = { # evdev code -> what the Settings screen calls the button
 	1: 'Esc', 14: 'Backspace', 15: 'Tab', 28: 'Enter', 57: 'Space', 102: 'Home key', 103: 'Up', 104: 'Page up', 105: 'Left', 106: 'Right', 107: 'End', 108: 'Down', 109: 'Page down', 111: 'Delete',
@@ -174,7 +176,7 @@ def ansi_fetch():
 		return sorted(set(re.findall(r'href="/pack/([\w.-]+)/?"', get(path).decode(errors='replace'))))
 
 	try:
-		if not (ANSI_DIR / 'blocktronics_acid_trip').is_dir():
+		if not list((ANSI_DIR / 'blocktronics_acid_trip').glob('we-ACiDTrip.*')): # The pack with the long scroller first, it plays before anything else
 			pack = 'blocktronics_acid_trip'
 		elif secrets.randbelow(2):
 			pack = secrets.choice(packs('/group/blocktronics'))
@@ -185,10 +187,18 @@ def ansi_fetch():
 		files  = sorted(set(re.findall(rf'href="/pack/{re.escape(pack)}/([^"/]+\.ans)"', get(f'/pack/{pack}/').decode(errors='replace'), re.I)))
 		folder = ANSI_DIR / pack
 		folder.mkdir(parents=True, exist_ok=True)
-		for name in files[:60]:
+		for name in files[:120]:
+			target = folder / f'{urllib.parse.unquote(name)}.png'
+			if target.exists() or list(folder.glob(f'{glob.escape(target.stem)}.part*.png')):
+				continue
 			data = get(f'/pack/{pack}/x1/{name}.png')
-			if data[:8] == b'\x89PNG\r\n\x1a\n' and int.from_bytes(data[20:24], 'big') <= 40000: # Taller renders take too much memory to draw
-				(folder / f'{urllib.parse.unquote(name)}.png').write_bytes(data)
+			if data[:8] != b'\x89PNG\r\n\x1a\n':
+				continue
+			if int.from_bytes(data[20:24], 'big') <= 8000:
+				target.write_bytes(data)
+			else: # Browsers can not draw renders this tall, keep it as slices that play in order
+				for number, part in enumerate(png_slices(data, 8000), 1):
+					(folder / f'{target.stem}.part{number:02}.png').write_bytes(part)
 			time.sleep(0.3)
 		logging.info(f'ansi: {len(files)} pieces from {pack}')
 		pieces = sorted(ANSI_DIR.glob('*/*.png'), key=lambda path: path.stat().st_mtime)
@@ -208,7 +218,7 @@ def ansi_pieces() -> list:
 
 	pieces = sorted(ANSI_DIR.glob('*/*.png'), key=lambda path: path.stat().st_mtime) if ANSI_DIR.is_dir() else []
 
-	if not ANSI['fetching'] and (not pieces or time.time() - pieces[-1].stat().st_mtime > 86400):
+	if not ANSI['fetching'] and (not pieces or time.time() - pieces[-1].stat().st_mtime > 86400 or not list(ANSI_DIR.glob('blocktronics_acid_trip/we-ACiDTrip.*'))): # Also until the long ACiD Trip scroller is here
 		ANSI['fetching'] = True
 		threading.Thread(target=ansi_fetch, daemon=True).start()
 
@@ -965,6 +975,60 @@ def phone_paired(headers: dict) -> bool:
 	digest = hashlib.sha256(token.group(1).encode()).hexdigest()
 
 	return any(hmac.compare_digest(digest, saved) for saved in read_settings()['phone']['tokens'])
+
+
+def png_slices(data: bytes, rows: int) -> list:
+	'''
+	Cut a PNG into PNGs of at most this many rows, without an imaging library
+
+	:param data: PNG file
+	:param rows: rows per slice
+	'''
+
+	chunks, offset = {}, 8
+
+	while offset < len(data):
+		length = int.from_bytes(data[offset:offset + 4], 'big')
+		kind   = data[offset + 4:offset + 8]
+		chunks.setdefault(kind, []).append(data[offset + 8:offset + 8 + length])
+		offset += 12 + length
+
+	ihdr   = chunks[b'IHDR'][0]
+	width, height, depth, colour = int.from_bytes(ihdr[0:4], 'big'), int.from_bytes(ihdr[4:8], 'big'), ihdr[8], ihdr[9]
+	pixel  = max(1, {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[colour] * depth // 8) # Bytes per pixel the row filters look back
+	stride = (width * {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[colour] * depth + 7) // 8
+	raw    = zlib.decompress(b''.join(chunks[b'IDAT']))
+	lines  = []
+	prior  = bytearray(stride)
+
+	for y in range(height): # Undo each row's filter so the rows can be split anywhere
+		kind, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+		for x in range(stride):
+			left, up, corner = line[x - pixel] if x >= pixel else 0, prior[x], prior[x - pixel] if x >= pixel else 0
+			if kind == 1:
+				line[x] = (line[x] + left) & 0xff
+			elif kind == 2:
+				line[x] = (line[x] + up) & 0xff
+			elif kind == 3:
+				line[x] = (line[x] + (left + up) // 2) & 0xff
+			elif kind == 4:
+				guess   = left + up - corner
+				line[x] = (line[x] + min((abs(guess - left), left), (abs(guess - up), up), (abs(guess - corner), corner))[1]) & 0xff
+		lines.append(bytes(line))
+		prior = line
+
+	def chunk(kind: bytes, body: bytes) -> bytes:
+		return len(body).to_bytes(4, 'big') + kind + body + zlib.crc32(kind + body).to_bytes(4, 'big')
+
+	slices = []
+
+	for top in range(0, height, rows):
+		part = lines[top:top + rows]
+		head = ihdr[:4] + len(part).to_bytes(4, 'big') + ihdr[8:]
+		body = zlib.compress(b''.join(b'\x00' + line for line in part), 9)
+		slices.append(data[:8] + chunk(b'IHDR', head) + b''.join(chunk(kind, piece) for kind in (b'PLTE', b'tRNS') for piece in chunks.get(kind, [])) + chunk(b'IDAT', body) + chunk(b'IEND', b''))
+
+	return slices
 
 
 async def press_back() -> str:
