@@ -1,5 +1,5 @@
 /* acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv) */
-/* themes/pinkdark.css - Kawaii dark: a deep plum night with glowing pink hearts and sparkles, candy coloured neon tiles, a bubbly font and a bouncy focus */
+/* themes/pinkdark.css - Kawaii pink: a deep plum night with soft pink clouds drifting and sparkling, candy coloured neon tiles, a bubbly font and a bouncy focus */
 
 :root { --bg: #1a0819; --glass: rgba(60, 18, 58, 0.6); --glass-hi: rgba(95, 28, 90, 0.7); --line: rgba(255, 143, 199, 0.55); --text: #ffd6ec; --muted: #d98bb8; --hot: #ff5fa8; --lilac: #c58bff; }
 
@@ -23,7 +23,7 @@ body::before { display: none; }
 #home-search::after { content: '\2728'; margin-left: auto; } /* ✨ */
 
 /* Glossy candy tiles glowing at the edges, each a different neon pastel */
-.tile { --glow: #ff5fa8; position: relative; border: 0.4vh solid color-mix(in srgb, var(--glow) 75%, #ffffff); border-radius: 4vh; background: linear-gradient(165deg, color-mix(in srgb, var(--glow) 30%, #2a0d2b), #22091f 70%); box-shadow: 0 0 2.5vh color-mix(in srgb, var(--glow) 45%, transparent), inset 0 -1vh 2vh color-mix(in srgb, var(--glow) 25%, transparent); overflow: hidden; }
+.tile { --glow: #ff5fa8; position: relative; border: 0.4vh solid color-mix(in srgb, var(--glow) 75%, #ffffff); border-radius: 4vh; background: linear-gradient(165deg, color-mix(in srgb, var(--glow) 62%, #2a0d2b), color-mix(in srgb, var(--glow) 32%, #22091f) 75%); box-shadow: 0 0 2.5vh color-mix(in srgb, var(--glow) 45%, transparent), inset 0 -1vh 2vh color-mix(in srgb, var(--glow) 25%, transparent); overflow: hidden; }
 .tile::after { content: ''; position: absolute; left: 8%; right: 8%; top: 4%; height: 30%; border-radius: 4vh; background: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0)); pointer-events: none; } /* The shine */
 .row .tile:nth-child(2) { --glow: #c58bff; }
 .row .tile:nth-child(3) { --glow: #6ff0d0; }

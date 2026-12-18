@@ -20,8 +20,8 @@ ACID TV turns a regular Linux desktop into a couch-friendly TV box. As soon as G
 - Rain, snow and storms fall across the home screen to match the current weather *(from [Open-Meteo](https://open-meteo.com/), no API key)*
 - Animated screensaver with a pile of canvas modes, glitch effects and ANSI art fonts
 - UI sounds and a soft animated background
-- Themes picked in Settings: ACID, Apple TV style, Google TV style, Xbox style, Steam Big Picture style, PS2 style, Synthwave, Green CRT, ANSI / BBS and OLED black *(the ones named after other TVs and consoles only borrow their layout and feel)*
-- The ANSI / BBS theme scrolls ANSI art from [16colo.rs](https://16colo.rs) behind the tiles and as its screensaver, starting with Blocktronics ACiD Trip and adding a new random pack each day *(cached in `cache/ansi`, never committed)*
+- Themes picked in Settings: ACID, ACID cyan, Amber CRT, ANSI / BBS, Apple TV style, Google TV style, Kawaii pink, OLED black, PS2 style, Roku style, Steam Big Picture style, Synthwave and Xbox style *(the ones named after other TVs and consoles only borrow their layout and feel)*
+- The ANSI / BBS theme scrolls ANSI art from [16colo.rs](https://16colo.rs) behind the tiles and as its screensaver, starting with the long Blocktronics ACiD Trip scroller and adding a new random pack each day *(cached in `cache/ansi`, never committed)*
 - Search finds tiles, Steam and console games, movies, shows and music as you type, or searches the web
 
 **Watch**

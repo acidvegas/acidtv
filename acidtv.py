@@ -126,7 +126,7 @@ DEFAULTS      = { # Settings before anything is changed on the Settings screen
 	'phone'    : {'enabled': False, 'tokens': []},
 	'setup'    : False,
 }
-THEMES        = ('acid', 'appletv', 'googletv', 'xbox', 'steam', 'ps2', 'synthwave', 'roku', 'crt', 'ansi', 'pink', 'pinkdark', 'acidcyan', 'oled') # Looks the Settings screen offers, each but acid is web/themes/NAME.css
+THEMES        = ('acid', 'appletv', 'googletv', 'xbox', 'steam', 'ps2', 'synthwave', 'roku', 'crt', 'ansi', 'pinkdark', 'acidcyan', 'oled') # Looks the Settings screen offers, each but acid is web/themes/NAME.css
 ACTIONS       = ('up', 'down', 'left', 'right', 'ok', 'click', 'back', 'quit', 'home', 'menu', 'play_pause', 'stop', 'seek_forward', 'seek_back', 'next', 'previous', 'volume_up', 'volume_down', 'mute', 'sleep', 'screen_off', 'voice', 'mouse_mode') # What remote.py can do with a button, plus tile:ID
 KEY_NAMES     = { # evdev code -> what the Settings screen calls the button
 	1: 'Esc', 14: 'Backspace', 15: 'Tab', 28: 'Enter', 57: 'Space', 102: 'Home key', 103: 'Up', 104: 'Page up', 105: 'Left', 106: 'Right', 107: 'End', 108: 'Down', 109: 'Page down', 111: 'Delete',
@@ -1102,6 +1102,7 @@ def read_settings() -> dict:
 	settings          = {**DEFAULTS, **{key: value for key, value in saved.items() if key in DEFAULTS}}
 	settings['phone'] = {**DEFAULTS['phone'], **(settings['phone'] if isinstance(settings['phone'], dict) else {})}
 	settings['media'] = {**DEFAULTS['media'], **(settings['media'] if isinstance(settings['media'], dict) else {})}
+	settings['theme'] = settings['theme'] if settings['theme'] in THEMES else 'acid' # A theme that was removed
 
 	return settings
 

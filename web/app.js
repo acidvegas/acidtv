@@ -689,7 +689,7 @@ const EMPTY           = { // What an empty grid says
 };
 const PAD_KEYS        = {ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'a', NumpadEnter: 'a'}; // Keys remote.py sends for the remote's arrows and OK
 const SAVER_COLORS   = ['#00e0ff', '#8b5cff', '#ff4d8d', '#ffc371', '#00f5a0', '#ff5f6d', '#ffd200', '#4facfe'];
-const THEMES         = [['acid', 'ACID'], ['appletv', 'Apple TV style'], ['googletv', 'Google TV style'], ['xbox', 'Xbox style'], ['steam', 'Steam Big Picture style'], ['ps2', 'PS2 style'], ['synthwave', 'Synthwave'], ['roku', 'Roku style'], ['crt', 'Amber CRT'], ['ansi', 'ANSI / BBS'], ['pink', 'Kawaii pink'], ['pinkdark', 'Kawaii dark'], ['acidcyan', 'ACID cyan'], ['oled', 'OLED black']];
+const THEMES         = [['acid', 'ACID'], ['acidcyan', 'ACID cyan'], ['crt', 'Amber CRT'], ['ansi', 'ANSI / BBS'], ['appletv', 'Apple TV style'], ['googletv', 'Google TV style'], ['pinkdark', 'Kawaii pink'], ['oled', 'OLED black'], ['ps2', 'PS2 style'], ['roku', 'Roku style'], ['steam', 'Steam Big Picture style'], ['synthwave', 'Synthwave'], ['xbox', 'Xbox style']]; // In ABC order
 const THEME_BG       = { // Animated backgrounds drawn on #theme-bg: init(s) once, frame(s, ctx, dt, t) every frame
 	synthwave: {
 		init(s) {
@@ -865,7 +865,7 @@ const THEME_BG       = { // Animated backgrounds drawn on #theme-bg: init(s) onc
 			ctx.fillStyle = sun;
 			ctx.fillRect(0, 0, s.w, s.h);
 			for (const cloud of s.clouds) {
-				cloud.x = (cloud.x + cloud.v * dt + 1.3) % 1.6 - 0.3;
+				cloud.x = (cloud.x + cloud.v * dt + 0.3) % 1.6 - 0.3; // Drifts right, wrapping from just past the right edge to just before the left
 				const cx = cloud.x * s.w, cy = cloud.y * s.h * 4, r = cloud.w * s.w * 0.5; // Drawn round, then squashed flat
 				ctx.save();
 				ctx.scale(1, 0.25);
@@ -888,8 +888,46 @@ const THEME_BG       = { // Animated backgrounds drawn on #theme-bg: init(s) onc
 			}
 		},
 	},
-	pink    : kawaii(['#ffd1e8', '#ffe4f1', '#e6d4ff'], ['#ff8fc7', '#ffb3d9', '#d9a8ff', '#ffffff']),
-	pinkdark: kawaii(['#1a0819', '#2a0d2b', '#180a2e'], ['#ff5fa8', '#ff9ccf', '#c58bff', '#ffd6ec']),
+	pinkdark: {
+		init(s) {
+			s.clouds   = Array.from({length: 7}, (_, i) => ({x: Math.random(), y: 0.15 + Math.random() * 0.7, r: 0.25 + Math.random() * 0.25, v: (Math.random() - 0.5) * 0.012, hue: ['255, 95, 168', '197, 139, 255', '255, 143, 199', '230, 80, 200'][i % 4]}));
+			s.sparkles = Array.from({length: 90}, () => ({x: Math.random(), y: Math.random(), size: 0.003 + Math.random() * 0.008, phase: Math.random() * 9, speed: 0.6 + Math.random() * 1.6}));
+		},
+		frame(s, ctx, dt, t) { // Soft pink clouds drifting through a plum night, sparkles twinkling in them
+			const bg = ctx.createLinearGradient(0, 0, s.w, s.h);
+			bg.addColorStop(0, '#140612');
+			bg.addColorStop(0.5, '#220a22');
+			bg.addColorStop(1, '#120820');
+			ctx.fillStyle = bg;
+			ctx.fillRect(0, 0, s.w, s.h);
+			ctx.globalCompositeOperation = 'lighter';
+			for (const cloud of s.clouds) {
+				cloud.x = (cloud.x + cloud.v * dt + 1.5) % 2 - 0.5;
+				const x = cloud.x * s.w, y = (cloud.y + Math.sin(t * 0.07 + cloud.r * 9) * 0.04) * s.h, r = cloud.r * s.w * (1 + Math.sin(t * 0.11 + cloud.y * 7) * 0.08);
+				const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+				g.addColorStop(0, `rgba(${cloud.hue}, 0.22)`);
+				g.addColorStop(0.5, `rgba(${cloud.hue}, 0.08)`);
+				g.addColorStop(1, `rgba(${cloud.hue}, 0)`);
+				ctx.fillStyle = g;
+				ctx.fillRect(x - r, y - r, r * 2, r * 2);
+			}
+			ctx.globalCompositeOperation = 'source-over';
+			ctx.fillStyle = '#ffe6f3';
+			for (const spark of s.sparkles) {
+				const glow = Math.max(0, Math.sin(t * spark.speed + spark.phase)), x = spark.x * s.w, y = spark.y * s.h, r = spark.size * s.h * glow;
+				if (r < 0.5)
+					continue;
+				ctx.globalAlpha = glow;
+				ctx.beginPath();
+				for (let k = 0; k < 8; k++) { // Four point sparkle
+					const a = k * Math.PI / 4, len = k % 2 ? r * 0.25 : r;
+					ctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
+				}
+				ctx.fill();
+			}
+			ctx.globalAlpha = 1;
+		},
+	},
 	ansi: {
 		init(s) {
 			s.scroller = ansiScroller();
@@ -920,43 +958,6 @@ function actionName(action) {
 	return action.startsWith('tile:') ? `Open ${items[action.slice(5)] ? items[action.slice(5)].name : action.slice(5)}` : ACTION_NAMES[action] || action;
 }
 
-function kawaii(stops, colors) { // A floating hearts, sparkles and bubbles background over a three colour gradient
-	return {
-		init(s) {
-			s.floaters = Array.from({length: 46}, (_, i) => ({x: Math.random(), y: Math.random(), size: 0.008 + Math.random() * 0.02, v: 0.01 + Math.random() * 0.03, kind: i % 3, phase: Math.random() * 9, hue: colors[i % colors.length]}));
-		},
-		frame(s, ctx, dt, t) {
-			const bg = ctx.createLinearGradient(0, 0, s.w, s.h);
-			stops.forEach((stop, i) => bg.addColorStop(i / (stops.length - 1), stop));
-			ctx.fillStyle = bg;
-			ctx.fillRect(0, 0, s.w, s.h);
-			for (const f of s.floaters) {
-				f.y -= f.v * dt;
-				if (f.y < -0.05)
-					f.y = 1.05;
-				const x = (f.x + Math.sin(t * 0.6 + f.phase) * 0.02) * s.w, y = f.y * s.h, r = f.size * s.h;
-				ctx.globalAlpha = 0.55 + 0.35 * Math.sin(t * 2 + f.phase);
-				ctx.fillStyle   = f.hue;
-				ctx.beginPath();
-				if (f.kind === 0) { // Heart
-					ctx.moveTo(x, y + r * 0.9);
-					ctx.bezierCurveTo(x - r * 1.6, y - r * 0.2, x - r * 0.7, y - r * 1.4, x, y - r * 0.5);
-					ctx.bezierCurveTo(x + r * 0.7, y - r * 1.4, x + r * 1.6, y - r * 0.2, x, y + r * 0.9);
-				} else if (f.kind === 1) { // Four point sparkle
-					for (let k = 0; k < 8; k++) {
-						const a = k * Math.PI / 4 + t * 0.5, len = k % 2 ? r * 0.3 : r * 1.2;
-						ctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
-					}
-				} else { // Bubble
-					ctx.arc(x, y, r * 0.7, 0, Math.PI * 2);
-				}
-				ctx.fill();
-			}
-			ctx.globalAlpha = 1;
-		},
-	};
-}
-
 function ansiScroller() { // ANSI art from api/ansi, one piece after another scrolling up like a BBS
 	const s = {strips: [], list: [], asked: -1e9, loading: false};
 	s.draw  = (ctx, w, h, dt, alpha, credit) => {
@@ -979,7 +980,7 @@ function ansiScroller() { // ANSI art from api/ansi, one piece after another scr
 			img.src     = piece.url;
 		}
 		for (const strip of s.strips)
-			strip.top -= h * 0.13 * dt;
+			strip.top -= h * 0.2 * dt;
 		s.strips = s.strips.filter(strip => strip.top + strip.height > 0);
 		ctx.imageSmoothingEnabled = false; // Keep the blocks sharp
 		ctx.globalAlpha = alpha;
