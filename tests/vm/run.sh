@@ -94,19 +94,40 @@ stop_qemu() {
 	fi
 }
 
-# stop_leftovers - anything still running that names the run's folder (an ssh, a qemu that wrote no pid file) is stopped too; fails if something stays
+# vm_process PID - PID is ours and a qemu or an ssh, the only programs the harness starts that run on: a pager or a tail of a log in the folder is neither
+vm_process() {
+	ours "$1" || return 1
+	case "$(cat "/proc/$1/comm" 2> /dev/null)" in
+		qemu-system-*|ssh) return 0 ;; # comm is cut to 15 characters: qemu-system-x86
+	esac
+	return 1
+}
+
+# vm_leftovers - put in left the qemu and ssh processes still running that name the run's folder, and in OTHERS any other one that does
+vm_leftovers() {
+	left=
+	for pid in $(pgrep -f -- "$VMDIR/"); do
+		if vm_process "$pid"; then
+			left="$left $pid"
+		elif ours "$pid"; then
+			case "$OTHERS" in *" $pid "*) ;; *) OTHERS="$OTHERS $pid ($(cat "/proc/$pid/comm" 2> /dev/null)) " ;; esac
+		fi
+	done
+}
+
+# stop_leftovers - a qemu or an ssh still running that names the run's folder (a qemu that wrote no pid file) is stopped too, any other program is only reported; fails if a qemu or an ssh stays
 stop_leftovers() {
+	OTHERS=' '
 	for sig in TERM KILL; do
-		left=$(pgrep -f -- "$VMDIR/")
-		[ -n "$left" ] || return 0
+		vm_leftovers
+		[ -n "$left" ] || break
 		for pid in $left; do
-			if ours "$pid"; then
-				kill -s "$sig" "$pid" 2> /dev/null
-			fi
+			kill -s "$sig" "$pid" 2> /dev/null
 		done
 		sleep 1
 	done
-	left=$(pgrep -f -- "$VMDIR/")
+	vm_leftovers
+	[ -z "${OTHERS# }" ] || echo "run.sh: not stopped, they are not the VM or its ssh:$OTHERS" >&2
 	[ -z "$left" ]
 }
 

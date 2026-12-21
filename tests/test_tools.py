@@ -10,7 +10,7 @@ import unittest
 
 from pathlib import Path
 
-from sandbox import REPO, SandboxedTestCase
+from sandbox import REPO, SAFE, SandboxedTestCase
 
 
 RUNNER  = 'tests/nested/run.sh'
@@ -665,6 +665,44 @@ class VMHarnessTests(SandboxedTestCase):
 		script.write_text('\n'.join(lines[:2] + [f"SCRATCH='{self.scratch}' VMDIR='{made}'; safe_rm \"$VMDIR\""]) + '\n')
 		self.assertEqual(self.run_script(script).returncode, 0)
 		self.assertFalse(made.exists())
+
+	def test_leftovers_stops_only_qemu_and_ssh(self):
+		# A viewer of a log in the VM folder names that folder too: it is reported, never signalled. The fake kill refuses any pid not in allowed
+		names = self.tmp / 'names'
+		names.mkdir()
+		for name in ('qemu-system-x86_64', 'ssh'):
+			(names / name).symlink_to(SAFE['python3']) # Its comm is the link's name, as a real qemu's or ssh's is
+		vmdir  = self.scratch / 'acidtv-vm.abcdef'
+		script = self.tmp / 'leftovers.sh'
+		script.write_text(f'''ACIDTV_VM_FUNCTIONS=1
+. {REPO}/tests/vm/run.sh
+VMDIR={vmdir}
+mkdir "$VMDIR" && : > "$VMDIR/console.log"
+for name in qemu-system-x86_64 ssh; do
+	{names}/$name -c 'import time; time.sleep(120)' "$VMDIR/disk.qcow2" > /dev/null 2>&1 < /dev/null &
+	echo $! >> "$FAKE_OUT/allowed"
+	echo $! >> "$FAKE_OUT/vm.pids"
+done
+tail -f "$VMDIR/console.log" > /dev/null 2>&1 < /dev/null &
+decoy=$!
+echo "decoy $decoy"
+sleep 0.5
+stop_leftovers
+echo "stop_leftovers $?"
+[ -d "/proc/$decoy" ] && echo 'decoy alive'
+echo "$decoy" >> "$FAKE_OUT/allowed"
+kill -s TERM "$decoy"
+''')
+
+		result = self.run_script(script)
+		decoy  = re.search(r'^decoy (\d+)$', result.stdout, re.M).group(1)
+
+		self.assertIn('stop_leftovers 0', result.stdout)
+		self.assertIn('decoy alive', result.stdout)
+		self.assertIn(f'{decoy} (tail)', result.stderr)
+		self.assertEqual([call[-1] for call in result.calls if call[0] == 'kill' and call[-1] == decoy], [decoy], 'only the test itself ends the decoy')
+		for pid in (self.tmp / 'out/vm.pids').read_text().split():
+			self.assertFalse(alive(int(pid)), pid)
 
 	def test_vm_runner_is_valid(self):
 		self.assertEqual(self.run_script(VM_RUNNER, syntax_only=True).returncode, 0)
