@@ -167,6 +167,17 @@ def _text(data: bytes | str | None, limit: int = TEXT_LIMIT) -> str:
 	return '' if any(pattern.search(text) for pattern in IDENTIFIERS) else text
 
 
+def _name(text: str, pattern: re.Pattern) -> str | None:
+	'''
+	Return text if it is a whole match of pattern and holds nothing shaped like an identifier, None if not
+
+	:param text: a unit or virtualisation name read from the box
+	:param pattern: the shape the name must have
+	'''
+
+	return text if pattern.fullmatch(text) and not any(shape.search(text) for shape in IDENTIFIERS) else None
+
+
 def _number(text: str) -> int | None:
 	'''
 	Return text as a non-negative int, None if it is not one
@@ -293,12 +304,12 @@ def detect(root: Path = Path('/'), run: Callable[[list[str]], str] = run_quiet) 
 
 	return {
 		'arch'              : _text(run(['uname', '-m']), 30),
-		'virt'              : virt if VIRT.fullmatch(virt) else 'unknown',
+		'virt'              : _name(virt, VIRT) or 'unknown',
 		'mem_total_kb'      : int(meminfo.group(1)) if meminfo else 0,
 		'cpu_model'         : _text(cpu.group(1)) if cpu else '',
 		'pi_model'          : _text(pi) if pi is not None else None,
 		'gnome_version'     : int(gnome.group(1)) if gnome else None,
-		'display_manager'   : dm if DM_NAME.fullmatch(dm) else None,
+		'display_manager'   : _name(dm, DM_NAME),
 		**_os_release(_read(root, 'etc/os-release')),
 		'disk_free_root_mb' : _free_mb(run(['df', '-Pm', '/']) or ''),
 		'disk_free_boot_mb' : _free_mb(run(['df', '-Pm', '/boot']) or ''),

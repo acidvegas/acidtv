@@ -201,6 +201,16 @@ class DetectTests(SandboxedTestCase):
 		self.assertNoIdentifiers(json.dumps(record))
 		self.assertEqual((record['distro_id'], record['distro_version'], record['distro_name'], record['distro_like']), ('debian', '', '', ''))
 
+	def test_identifier_shaped_display_manager_and_virt_fall_back(self):
+		root, run = self.fixture_root('optiplex')
+		link      = root / 'etc/systemd/system/display-manager.service'
+		for name in ('123e4567-e89b-12d3-a456-426614174000', '0123456789abcdef0123456789abcdef'):
+			link.unlink()
+			link.symlink_to(f'/usr/lib/systemd/system/{name}.service')
+			self.assertIsNone(self.detect.build_record(self.detect.detect(root, run))['display_manager'], name)
+		virt = self.detect.build_record(self.detect.detect(root, lambda argv: 'wlx52540012abcd\n' if argv[0] == 'systemd-detect-virt' else run(argv)))['virt']
+		self.assertEqual(virt, 'unknown')
+
 	def test_hostile_text_is_kept_as_short_plain_text(self):
 		name = self.record_for('identifiers')['distro_name']
 		self.assertTrue(name.startswith('$(reboot)'))
