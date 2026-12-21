@@ -10,7 +10,7 @@ XPADNEO_URL='https://github.com/atar-axis/xpadneo'
 XPADNEO_VERSION='v0.10.5' # DKMS version, xpadneo's VERSION file keeps the v
 XPADNEO_COMMIT='e8f103a77f777c2c54536dd947969cf228699c13'
 MIN_FREE_MB=500
-STATE=/usr/local/lib/acidtv/xbox-drivers.json # Root-owned, what this installed, read by the server and by --remove-drivers
+STATE=/usr/local/lib/acidtv/xbox-drivers.json # Root-owned, which drivers ACID TV installed, read by the server and by --remove-drivers
 PREREQS='dkms gcc make git curl libarchive-tools bluez'
 
 # The wireless dongle firmware, copied from xone's install/firmware.sh at XONE_COMMIT: product id, URL, SHA-256 of the extracted file, the file inside the download
@@ -48,7 +48,7 @@ SECURE_BOOT='' # yes, no or unknown, for the Secure Boot key step
 DISTRO=''      # ID and ID_LIKE of /etc/os-release
 FREE_MB=''     # Free space for /usr/src and the DKMS builds
 TMP=''         # Temp folder of the clones, removed on exit
-FAILED=''      # Drivers that did not install
+FAILED=''      # What did not install, comma separated
 
 usage() {
 	echo 'usage: xbox-drivers.sh install [--dry-run] [--virt NAME] [--secure-boot yes|no|unknown] [--distro "ID ID_LIKE"] [--free-mb N]' >&2
@@ -105,7 +105,7 @@ if [ -n "$DRY_RUN" ]; then
 	echo '    xone: place /etc/modprobe.d/xone-blacklist.conf, download the dongle firmware, check its SHA-256 and place /lib/firmware/xone_dongle_<id>.bin'
 	echo "    xpadneo $XPADNEO_VERSION: fetch $XPADNEO_URL at commit $XPADNEO_COMMIT, copy it root-owned to /usr/src/hid-xpadneo-$XPADNEO_VERSION, build and install it with DKMS"
 	echo '    xpadneo: place /etc/modprobe.d/xpadneo.conf and its two udev rules in /etc/udev/rules.d'
-	echo "    record what was installed in $STATE"
+	echo "    record in $STATE which drivers ACID TV installed"
 	exit 0
 fi
 
@@ -134,12 +134,92 @@ TMP=$(mktemp -d) || exit 1
 trap 'rm -rf "$TMP"' EXIT
 trap 'exit 1' INT TERM HUP
 
-# newest <module> - print the highest version DKMS lists as installed for the running kernel
-newest() {
+# State file: {"xone": {"owned": bool, "version": str, "firmware": bool}, "xpadneo": {"owned": bool, "version": str}, "cert": str, "enrolled_by_us": bool}
+# owned: ACID TV installed the driver, and only then touches or removes it. version: the version it last built. firmware: xone's dongle firmware is in place
+# With the state file alone it prints "xone_owned xone_version xone_firmware xpadneo_owned xpadneo_version", - for no version
+# With those five values after it, it prints the new state file, or nothing when there is nothing to change
+STATE_PY='
+import json, re, sys
+
+def driver(value, firmware):
+	value   = value if isinstance(value, dict) else {}
+	version = value.get("version")
+	entry   = {"owned": value.get("owned") is True, "version": version if isinstance(version, str) and re.fullmatch(r"[A-Za-z0-9.+~-]{1,64}", version) else ""}
+	if firmware:
+		entry["firmware"] = value.get("firmware") is True
+	return entry
+
+try:
+	with open(sys.argv[1]) as f:
+		old = json.load(f)
+except (OSError, ValueError):
+	old = None
+
+was = old if isinstance(old, dict) else {}
+new = {
+	"xone"           : driver(was.get("xone"), True),
+	"xpadneo"        : driver(was.get("xpadneo"), False),
+	"cert"           : was["cert"] if isinstance(was.get("cert"), str) else "",
+	"enrolled_by_us" : was.get("enrolled_by_us") is True,
+}
+
+if len(sys.argv) == 2:
+	print(int(new["xone"]["owned"]), new["xone"]["version"] or "-", int(new["xone"]["firmware"]), int(new["xpadneo"]["owned"]), new["xpadneo"]["version"] or "-")
+else:
+	xone_owned, xone_version, xone_firmware, xpadneo_owned, xpadneo_version = sys.argv[2:]
+	new["xone"]    = {"owned": xone_owned == "1", "version": xone_version, "firmware": xone_firmware == "1"}
+	new["xpadneo"] = {"owned": xpadneo_owned == "1", "version": xpadneo_version}
+	if new != old and (old is not None or new["xone"]["owned"] or new["xpadneo"]["owned"]):
+		print(json.dumps(new))
+'
+
+read -r XONE_OWNED XONE_RECORDED XONE_FW XPADNEO_OWNED XPADNEO_RECORDED <<EOF
+$(python3 -I -c "$STATE_PY" "$ROOT$STATE")
+EOF
+[ "${XONE_OWNED:-}" = 1 ] || XONE_OWNED=0
+[ "${XONE_FW:-}" = 1 ] || XONE_FW=0
+[ "${XPADNEO_OWNED:-}" = 1 ] || XPADNEO_OWNED=0
+[ "${XONE_RECORDED:--}" != - ] || XONE_RECORDED=''
+[ "${XPADNEO_RECORDED:--}" != - ] || XPADNEO_RECORDED=''
+
+# save_state - write the state file root-owned when it changed
+save_state() {
+	python3 -I -c "$STATE_PY" "$ROOT$STATE" "$XONE_OWNED" "$XONE_RECORDED" "$XONE_FW" "$XPADNEO_OWNED" "$XPADNEO_RECORDED" > "$TMP/state.json" || return 1
+	[ ! -s "$TMP/state.json" ] || sudo install -D -o root -g root -m 644 "$TMP/state.json" "$STATE"
+}
+
+# set_record <name> <owned> <version> - what the state file says about a driver
+set_record() {
+	case "$1" in
+		xone)    XONE_OWNED=$2 XONE_RECORDED=$3 ;;
+		xpadneo) XPADNEO_OWNED=$2 XPADNEO_RECORDED=$3 ;;
+	esac
+}
+
+# fail <what> - list it under what did not install
+fail() {
+	FAILED="${FAILED:+$FAILED, }$1"
+}
+
+# listed <module> - print every version DKMS lists for the module, in any state, for any kernel
+listed() {
+	dkms status -m "$1" 2>/dev/null | sed -n -e "s|^$1/\([^,:]*\)[,:].*|\1|p" -e "s|^$1, \([^,]*\),.*|\1|p" | sort -u
+}
+
+# installed_here <module> <version> - DKMS lists that version as installed for the running kernel
+installed_here() {
 	dkms status -m "$1" 2>/dev/null | sed -n \
-		-e "s|^$1/\([^,:]*\), \([^,]*\), [^:]*: installed.*|\2 \1|p" \
-		-e "s|^$1, \([^,]*\), \([^,]*\), [^:]*: installed.*|\2 \1|p" \
-		| awk -v kernel="$KERNEL" '$1 == kernel { print $2 }' | sort -V | tail -n 1
+		-e "s|^$1/\([^,:]*\), \([^,]*\), [^:]*: installed.*|\1 \2|p" \
+		-e "s|^$1, \([^,]*\), \([^,]*\), [^:]*: installed.*|\1 \2|p" \
+		| grep -qxF "$2 $KERNEL"
+}
+
+# source_copy <module> - a /usr/src folder of the module is on the box, as the vendor's own installer leaves it
+source_copy() {
+	for folder in "$ROOT/usr/src/$1"-*; do
+		[ ! -e "$folder" ] || return 0
+	done
+	return 1
 }
 
 # configs_present <module> - every /etc file of the module is on the box
@@ -244,20 +324,37 @@ firmware() {
 	return $status
 }
 
-# driver <name> <module> <version> <url> <commit> <tree> - install one driver, set RESULT to installed, newer or failed
+# driver <name> <module> <version> <url> <commit> <tree> - install or repair one driver ACID TV owns, set RESULT to installed, foreign or failed
 driver() {
 	name=$1 module=$2 version=$3 url=$4 commit=$5 tree=$6
 	RESULT=failed
-	found=$(newest "$module")
-	if [ -n "$found" ] && [ "$(printf '%s\n%s\n' "$found" "$version" | sort -V | tail -n 1)" = "$found" ]; then
-		if [ "$found" = "$version" ]; then
-			echo "  $name $version is already installed"
-			configs_present "$module" || place_configs "$module" "$version" || { echo "  could not place the $name config files"; return 1; }
-			RESULT=installed
-		else
-			echo "  a newer version of $name is installed ($found), leaving it alone"
-			RESULT=newer
+	case "$name" in
+		xone)    owned=$XONE_OWNED recorded=$XONE_RECORDED ;;
+		xpadneo) owned=$XPADNEO_OWNED recorded=$XPADNEO_RECORDED ;;
+	esac
+
+	# A driver someone else installed, at any version, is never claimed, rebuilt or removed
+	if [ "$owned" != 1 ]; then
+		if [ -n "$(listed "$module")" ] || source_copy "$module"; then
+			echo "  $name is already installed, not by ACID TV, leaving it alone"
+			RESULT=foreign
+			return 0
 		fi
+	else
+		for found in $(listed "$module"); do
+			if [ "$found" != "$version" ] && [ "$found" != "$recorded" ]; then
+				echo "  $name $found is installed, not by ACID TV, leaving $name alone"
+				RESULT=foreign
+				return 0
+			fi
+		done
+	fi
+
+	if [ "$owned" = 1 ] && installed_here "$module" "$version"; then
+		echo "  $name $version is already installed"
+		configs_present "$module" || place_configs "$module" "$version" || { echo "  could not place the $name config files"; return 1; }
+		set_record "$name" 1 "$version"
+		RESULT=installed
 		return 0
 	fi
 
@@ -275,6 +372,13 @@ driver() {
 		echo "  $name's dkms.conf does not name version $version, skipping $name"
 		return 1
 	fi
+	# Owned from before the first change, so an interrupted or failed install is still ours to finish or remove. The version waits for a build
+	set_record "$name" 1 "$recorded"
+	if ! save_state; then
+		set_record "$name" "$owned" "$recorded"
+		echo "  could not write $STATE, skipping $name"
+		return 1
+	fi
 	if ! to_root "$name" "$module" "$version"; then
 		echo "  could not copy $name to /usr/src/$module-$version, skipping $name"
 		return 1
@@ -283,6 +387,7 @@ driver() {
 		echo "  DKMS could not build $name for $KERNEL, skipping $name"
 		return 1
 	fi
+	set_record "$name" 1 "$version"
 	# Placed after the build, so a failed build never leaves xpad blacklisted with nothing in its place
 	if ! place_configs "$module" "$version"; then
 		echo "  could not place the $name config files"
@@ -294,58 +399,28 @@ driver() {
 	RESULT=installed
 }
 
-# record <result> <version> - the state file value of a driver: its version once installed, '' after a failure, '-' keeps what was recorded
-record() {
-	case "$1" in
-		installed) echo "$2" ;;
-		newer)     echo - ;;
-		*)         echo '' ;;
-	esac
-}
-
 driver xone xone "$XONE_VERSION" "$XONE_URL" "$XONE_COMMIT" "$XONE_COMMIT"
-if [ "$RESULT" = failed ]; then
-	FAILED="$FAILED xone"
-elif ! firmware_present && ! firmware; then
-	RESULT=failed
-	FAILED="$FAILED xone"
-fi
-XONE_RESULT=$RESULT
+case "$RESULT" in
+	failed)    fail xone ;;
+	installed)
+		if firmware_present || firmware; then
+			XONE_FW=1
+		else
+			XONE_FW=0
+			fail "xone's dongle firmware"
+		fi
+		;;
+esac
 
 driver xpadneo hid-xpadneo "$XPADNEO_VERSION" "$XPADNEO_URL" "$XPADNEO_COMMIT" "$XPADNEO_COMMIT:hid-xpadneo"
-[ "$RESULT" != failed ] || FAILED="$FAILED xpadneo"
-XPADNEO_RESULT=$RESULT
+[ "$RESULT" != failed ] || fail xpadneo
 
-# Each driver's version is recorded only once it installed, a failed one never is, the Secure Boot key fields are kept
-python3 -I -c '
-import json, sys
-
-path, xone, xpadneo = sys.argv[1:]
-
-try:
-	with open(path) as f:
-		old = json.load(f)
-except (OSError, ValueError):
-	old = None
-
-was = old if isinstance(old, dict) else {}
-new = {
-	"xone"           : xone if xone != "-" else str(was.get("xone", "")),
-	"xpadneo"        : xpadneo if xpadneo != "-" else str(was.get("xpadneo", "")),
-	"cert"           : was["cert"] if isinstance(was.get("cert"), str) else "",
-	"enrolled_by_us" : was.get("enrolled_by_us") is True,
-}
-
-if new != old and (old is not None or new["xone"] or new["xpadneo"]):
-	print(json.dumps(new))
-' "$ROOT$STATE" "$(record "$XONE_RESULT" "$XONE_VERSION")" "$(record "$XPADNEO_RESULT" "$XPADNEO_VERSION")" > "$TMP/state.json"
-
-if [ -s "$TMP/state.json" ] && ! sudo install -D -o root -g root -m 644 "$TMP/state.json" "$STATE"; then
+if ! save_state; then
 	echo "  could not write $STATE"
-	FAILED="$FAILED state"
+	fail 'the driver state file'
 fi
 
 if [ -n "$FAILED" ]; then
-	echo "  not installed:$FAILED"
+	echo "  not installed: $FAILED"
 	exit 1
 fi

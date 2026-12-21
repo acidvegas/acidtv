@@ -228,6 +228,27 @@ class XboxDriverTests(SandboxedTestCase):
 		for path in PLACED_ETC:
 			self.put(path)
 
+	def put_state(self, xone: str | None = '0.5.8', xpadneo: str | None = 'v0.10.5', firmware: bool = True, **keys):
+		'''
+		Leave a state file of an earlier run on the box, None for a driver ACID TV does not own
+
+		:param xone: version ACID TV recorded for xone
+		:param xpadneo: version ACID TV recorded for xpadneo
+		:param firmware: xone's dongle firmware was in place
+		:param keys: cert and enrolled_by_us
+		'''
+
+		self.put(STATE, json.dumps(state(xone, xpadneo, firmware, **keys)))
+
+	def saved_state(self, result) -> dict:
+		'''
+		Return the state file a run wrote last
+
+		:param result: the ScriptResult
+		'''
+
+		return json.loads(result.saved(STATE))
+
 	def test_dry_run_touches_nothing(self):
 		result = self.drivers('--dry-run')
 		for text in (XONE_COMMIT, XPADNEO_COMMIT, XONE_DIR, XPADNEO_DIR):
@@ -305,15 +326,36 @@ class XboxDriverTests(SandboxedTestCase):
 		self.assertFalse(any('hid-xpadneo' in c for c in result.calls if c[:2] == ['sudo', 'dkms']))
 		self.assertTrue(any(c[:3] == ['sudo', 'dkms', 'install'] and 'xone' in c for c in result.calls))
 
-	def test_newer_version_is_left_alone(self):
+	def test_unowned_other_version_is_left_alone(self):
 		self.put_firmware()
 		result = self.drivers(FAKE_DKMS_STATUS=f'hid-xpadneo/v0.11-pre-117-g75158dd, {KERNEL}, x86_64: installed')
-		self.assertIn('newer', result.stdout)
-		self.assertFalse(any('hid-xpadneo' in ' '.join(c) for c in result.calls if c[:2] == ['sudo', 'dkms']))
-		self.assertFalse(any(c[-1].startswith('/etc/udev/') for c in result.calls if c[:2] == ['sudo', 'install']))
+		self.assertIn('xpadneo is already installed, not by ACID TV, leaving it alone', result.stdout)
+		self.assertFalse(any('xpadneo' in ' '.join(c) for c in result.calls if c[0] in ('git', 'sudo') and c[-1] != STATE))
+		self.assertTrue(any(c[:3] == ['sudo', 'dkms', 'install'] and 'xone' in c for c in result.calls))
 		self.assertEqual(result.returncode, 0)
+		self.assertEqual(self.saved_state(result), state('0.5.8', None))
+
+	def test_unowned_same_version_is_left_alone(self):
+		result = self.drivers(FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: installed\nhid-xpadneo/v0.10.5, {KERNEL}, x86_64: installed')
+		self.assertEqual(result.returncode, 0)
+		self.assertEqual(result.stdout.count('not by ACID TV, leaving it alone'), 2)
+		self.assertFalse([c for c in result.calls if c[0] in ('git', 'curl', 'bsdtar')])
+		self.assertEqual([c for c in self.sudo(result) if c[0] != 'apt-get'], []) # No firmware, no /etc file, no state claiming them
+
+	def test_unowned_source_copy_is_left_alone(self):
+		self.put('/usr/src/hid-xpadneo-v0.10.5/dkms.conf', 'PACKAGE_VERSION="v0.10.5"\nPOST_INSTALL="dkms.post_install"\n')
+		result = self.drivers()
+		self.assertIn('xpadneo is already installed, not by ACID TV', result.stdout)
+		self.assertFalse(any('xpadneo' in ' '.join(c) for c in result.calls if c[0] in ('git', 'sudo') and c[-1] != STATE))
+
+	def test_owned_driver_left_alone_beside_a_version_not_ours(self):
+		self.put_state()
+		result = self.drivers(FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: installed\nxone/0.6.0, {KERNEL}, x86_64: installed')
+		self.assertIn('xone 0.6.0 is installed, not by ACID TV', result.stdout)
+		self.assertFalse(any('xone' in ' '.join(c) for c in result.calls if c[0] in ('git', 'sudo', 'curl') and c[-1] != STATE))
 
 	def test_same_version_installed_with_firmware_is_skipped(self):
+		self.put_state()
 		self.put_firmware()
 		self.put_configs()
 		result = self.drivers(FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: installed\nhid-xpadneo/v0.10.5, {KERNEL}, x86_64: installed')
@@ -323,6 +365,7 @@ class XboxDriverTests(SandboxedTestCase):
 		self.assertFalse([c for c in self.sudo(result) if c[0] != 'apt-get' and c[-1] != STATE])
 
 	def test_missing_config_is_placed_without_a_rebuild(self):
+		self.put_state()
 		self.put_firmware()
 		self.put_configs()
 		(self.root / 'etc/udev/rules.d/60-xpadneo.rules').unlink()
@@ -333,18 +376,21 @@ class XboxDriverTests(SandboxedTestCase):
 		self.assertEqual(result.saved('/etc/udev/rules.d/60-xpadneo.rules'), PLACED_ETC['/etc/udev/rules.d/60-xpadneo.rules'])
 
 	def test_installed_for_another_kernel_is_built_for_this_one(self):
+		self.put_state()
 		result = self.drivers(FAKE_DKMS_STATUS='xone/0.5.8, 6.1.0-18-amd64, x86_64: installed')
 		self.assertFalse(any(c[:3] == ['sudo', 'dkms', 'add'] and 'xone' in c for c in result.calls))
 		for verb in ('build', 'install'):
 			self.assertIn(['sudo', 'dkms', verb, '-m', 'xone', '-v', '0.5.8', '-k', KERNEL], result.calls)
 
 	def test_interrupted_install_is_finished_on_rerun(self):
+		self.put_state(xone='', firmware=False) # Claimed before the root copy, never built
 		result = self.drivers(FAKE_DKMS_STATUS='xone/0.5.8: added')
 		self.assertFalse(any(c[:3] == ['sudo', 'dkms', 'add'] and 'xone' in c for c in result.calls))
 		self.assertTrue(any(c[:3] == ['sudo', 'dkms', 'build'] and 'xone' in c for c in result.calls))
 		self.assertIn(['sudo', 'rm', '-rf', XONE_DIR], result.calls) # A half-extracted copy is replaced
 
 	def test_built_but_not_installed_is_only_installed(self):
+		self.put_state()
 		result = self.drivers(FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: built')
 		self.assertFalse(any(c[:3] in (['sudo', 'dkms', 'add'], ['sudo', 'dkms', 'build']) and 'xone' in c for c in result.calls))
 		self.assertIn(['sudo', 'dkms', 'install', '-m', 'xone', '-v', '0.5.8', '-k', KERNEL], result.calls)
@@ -357,11 +403,25 @@ class XboxDriverTests(SandboxedTestCase):
 		self.assertEqual(self.firmware_installs(result), [])
 
 	def test_missing_firmware_fetches_only_the_firmware(self):
+		self.put_state()
 		self.put_configs()
 		result = self.drivers(FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: installed')
 		self.assertFalse(any(c[0] == 'git' and XONE_URL in c for c in result.calls))
 		self.assertFalse(any(c[:2] == ['sudo', 'dkms'] and 'xone' in c for c in result.calls))
 		self.assertTrue(any(c[0] == 'curl' for c in result.calls))
+
+	def test_owned_xone_with_failing_firmware_stays_owned(self):
+		self.put_state(firmware=False)
+		self.put_configs()
+		result = self.drivers(FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: installed\nhid-xpadneo/v0.10.5, {KERNEL}, x86_64: installed')
+		self.assertEqual(result.returncode, 1)
+		self.assertIn("not installed: xone's dongle firmware", result.stdout)
+		self.assertFalse(any(c[-1] == STATE for c in result.calls)) # Owned, 0.5.8, firmware false: as recorded
+
+	def test_new_xone_with_failing_firmware_is_owned_without_firmware(self):
+		result = self.drivers()
+		self.assertEqual(result.returncode, 1)
+		self.assertEqual(self.saved_state(result)['xone'], {'owned': True, 'version': '0.5.8', 'firmware': False})
 
 	def test_present_firmware_is_kept(self):
 		self.put('/lib/firmware/xone_dongle_02e6.bin', 'firmware')
@@ -380,7 +440,7 @@ class XboxDriverTests(SandboxedTestCase):
 		self.assertIn('checksum does not match, not installing the dongle firmware', result.stdout)
 		self.assertEqual(result.returncode, 1)
 		self.assertEqual(self.firmware_installs(result), [])
-		self.assertNotEqual(json.loads(result.saved(STATE))['xone'], '0.5.8')
+		self.assertFalse(self.saved_state(result)['xone']['firmware'])
 
 	def test_firmware_checksum_is_of_the_extracted_file(self):
 		cab    = self.write('the cabinet')
@@ -461,26 +521,73 @@ class XboxDriverTests(SandboxedTestCase):
 	def test_state_file_is_written_root_owned(self):
 		self.put_firmware()
 		result = self.drivers()
-		saved  = json.loads(result.saved(STATE))
-		self.assertEqual(saved, {'xone': '0.5.8', 'xpadneo': 'v0.10.5', 'cert': '', 'enrolled_by_us': False})
-		call = next(c for c in result.calls if c[:2] == ['sudo', 'install'] and c[-1] == STATE)
-		self.assertEqual(call[2:9], ['-D', '-o', 'root', '-g', 'root', '-m', '644'])
+		self.assertEqual(self.saved_state(result), {
+			'xone'           : {'owned': True, 'version': '0.5.8', 'firmware': True},
+			'xpadneo'        : {'owned': True, 'version': 'v0.10.5'},
+			'cert'           : '',
+			'enrolled_by_us' : False,
+		})
+		for call in (c for c in result.calls if c[:2] == ['sudo', 'install'] and c[-1] == STATE):
+			self.assertEqual(call[2:9], ['-D', '-o', 'root', '-g', 'root', '-m', '644'])
 
-	def test_state_records_only_the_driver_that_built(self):
-		self.put(STATE, json.dumps({'xone': '0.5.8', 'xpadneo': '', 'cert': '/var/lib/dkms/mok.pub', 'enrolled_by_us': True}))
-		saved = json.loads(self.drivers(FAKE_HEAD_XONE='0' * 40).saved(STATE))
-		self.assertEqual(saved, {'xone': '', 'xpadneo': 'v0.10.5', 'cert': '/var/lib/dkms/mok.pub', 'enrolled_by_us': True})
-
-	def test_state_keeps_a_newer_driver_it_did_not_install(self):
+	def test_ownership_is_claimed_before_the_first_change(self):
 		self.put_firmware()
-		saved = json.loads(self.drivers(FAKE_DKMS_STATUS=f'hid-xpadneo/v0.11-pre-117-g75158dd, {KERNEL}, x86_64: installed').saved(STATE))
-		self.assertEqual(saved, {'xone': '0.5.8', 'xpadneo': '', 'cert': '', 'enrolled_by_us': False})
+		calls = self.drivers().calls
+		claim = next(i for i, c in enumerate(calls) if c[:2] == ['sudo', 'install'] and c[-1] == STATE)
+		self.assertLess(claim, calls.index(['sudo', 'rm', '-rf', XONE_DIR]))
+
+	def test_failed_first_build_is_owned_without_a_version(self):
+		self.put_firmware()
+		result = self.drivers(FAKE_DKMS_FAIL='build xone')
+		self.assertEqual(self.saved_state(result)['xone'], {'owned': True, 'version': '', 'firmware': False}) # Owned, so --remove-drivers clears what it left. The firmware step never ran
+
+	def test_owned_driver_whose_rebuild_fails_stays_owned(self):
+		self.put_state(cert='/var/lib/dkms/mok.pub', enrolled_by_us=True)
+		self.put_firmware()
+		result = self.drivers(FAKE_DKMS_STATUS='xone/0.5.8, 6.1.0-18-amd64, x86_64: installed\nhid-xpadneo/v0.10.5, 6.1.0-18-amd64, x86_64: installed', FAKE_DKMS_FAIL='build hid-xpadneo')
+		self.assertEqual(result.returncode, 1)
+		self.assertIn('not installed: xpadneo', result.stdout)
+		self.assertTrue(any(c[:3] == ['sudo', 'dkms', 'install'] and 'xone' in c for c in result.calls))
+		self.assertFalse(any(c[-1] == STATE for c in result.calls)) # The record is unchanged: both owned, at their versions, the key fields kept
+
+	def test_owned_driver_stays_owned_when_the_download_fails(self):
+		self.put_state()
+		self.put_firmware()
+		result = self.drivers(FAKE_DKMS_STATUS='xone/0.5.8, 6.1.0-18-amd64, x86_64: installed', FAKE_FETCH_FAIL=XONE_URL)
+		self.assertEqual(result.returncode, 1)
+		self.assertIn('not installed: xone', result.stdout)
+		self.assertFalse(any(c[-1] == STATE for c in result.calls)) # The record is unchanged: owned, 0.5.8
+
+	def test_upgrade_of_an_owned_driver_is_recorded(self):
+		self.put_state(xone='0.5.7')
+		self.put_firmware()
+		result = self.drivers(FAKE_DKMS_STATUS=f'xone/0.5.7, {KERNEL}, x86_64: installed')
+		self.assertIn(['sudo', 'dkms', 'install', '-m', 'xone', '-v', '0.5.8', '-k', KERNEL], result.calls)
+		self.assertEqual(self.saved_state(result)['xone'], {'owned': True, 'version': '0.5.8', 'firmware': True})
 
 	def test_nothing_built_writes_no_state(self):
 		result = self.drivers(FAKE_FETCH_FAIL=XONE_URL, FAKE_HEAD_XPADNEO='0' * 40)
 		self.assertEqual(result.returncode, 1)
 		self.assertFalse(any(c[-1] == STATE for c in result.calls))
 
+
+def state(xone: str | None, xpadneo: str | None, firmware: bool = True, cert: str = '', enrolled_by_us: bool = False) -> dict:
+	'''
+	Return a state file's content
+
+	:param xone: version ACID TV recorded for xone, None when it does not own it
+	:param xpadneo: version ACID TV recorded for xpadneo, None when it does not own it
+	:param firmware: xone's dongle firmware is in place
+	:param cert: Secure Boot key path
+	:param enrolled_by_us: ACID TV asked for the key's enrollment
+	'''
+
+	return {
+		'xone'           : {'owned': xone is not None, 'version': xone or '', 'firmware': firmware and xone is not None},
+		'xpadneo'        : {'owned': xpadneo is not None, 'version': xpadneo or ''},
+		'cert'           : cert,
+		'enrolled_by_us' : enrolled_by_us,
+	}
 
 if __name__ == '__main__':
 	unittest.main()
