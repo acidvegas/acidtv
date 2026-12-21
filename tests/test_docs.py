@@ -8,6 +8,17 @@ from sandbox import REPO, SandboxedTestCase
 
 
 class TestDocs(SandboxedTestCase):
+	def test_every_installer_flag_is_documented(self):
+		usage = re.search(r'usage: (.+)', self.run_script(REPO / 'install.sh', '--nope').stderr, re.I).group(1)
+		for flag in re.findall(r'--[a-z-]+', usage):
+			for doc in ('README.md', 'docs/docs.html'):
+				self.assertIn(flag, (REPO / doc).read_text(), (flag, doc))
+
+	def test_readme_lists_the_tests_and_credits_the_drivers(self):
+		text = (REPO / 'README.md').read_text()
+		for needle in ('python3 -m unittest discover -s tests', "node --test 'tests/web/*.test.mjs'", 'tests/vm/run.sh --scratch', '| `tests/`', 'xone', 'xpadneo', 'GPL-2.0', 'GPL-3.0', '--remove-drivers', 'plug in a keyboard'):
+			self.assertIn(needle, text)
+
 	def test_sources_list_each_driver_at_its_pinned_commit(self):
 		text, script = (REPO / 'web/tvos/SOURCES.md').read_text(), (REPO / 'system/xbox-drivers.sh').read_text()
 
