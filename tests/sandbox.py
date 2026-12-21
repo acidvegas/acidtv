@@ -10,6 +10,7 @@ import importlib.util
 import inspect
 import io
 import itertools
+import json
 import os
 import pty
 import re
@@ -36,6 +37,7 @@ SYSTEM_PATH  = '/usr/bin:/bin' # Where the real tools in SAFE_TOOLS are looked u
 SAFE_TOOLS   = ('awk', 'basename', 'cat', 'chmod', 'cmp', 'cp', 'cut', 'date', 'dirname', 'env', 'expr', 'find', 'grep', 'head', 'id', 'ln', 'ls', 'mkdir', 'mktemp', 'mv', 'od', 'pgrep', 'printf', 'python3', 'readlink', 'rmdir', 'sed', 'sh', 'sha256sum', 'sha512sum', 'sleep', 'sort', 'stat', 'tail', 'tar', 'tee', 'test', 'touch', 'tr', 'true', 'false', 'wc', 'xargs') # Real tools scripts may run, sh is a wrapper that keeps the kill fake
 SAFE         = {tool: shutil.which(tool, path=SYSTEM_PATH) for tool in SAFE_TOOLS}
 REAL_RM      = shutil.which('rm', path=SYSTEM_PATH) # Run by the rm fake, only for paths inside the temp folder
+FIXTURES     = REPO / 'tests/fixtures/platform' # Hand-written boxes for fixture_root()
 DEVICES_OK   = ('/dev/null', '/dev/zero', '/dev/urandom')
 LOOPBACK     = (None, '127.0.0.1', '::1', 'localhost') # Hosts tests may connect to or look up, None is getaddrinfo's own loopback
 WRITE_MODES  = set('wax+')
@@ -894,6 +896,60 @@ class SandboxedTestCase(unittest.TestCase):
 				shutil.copy2(source, target)
 
 		return dest
+
+	def fixture_root(self, name: str) -> tuple[Path, Callable[[list[str]], str]]:
+		'''
+		Build tests/fixtures/platform/<name>.json under self.root, replacing what an earlier call built, and return (root, runner) for detect()
+
+		The runner answers an argv from the fixture's commands, '' for any other. Each command also gets a shell fake that prints the same answer, so scripts run with run_script() see the same box.
+
+		:param name: fixture name, without .json
+		'''
+
+		box = json.loads((FIXTURES / f'{name}.json').read_text())
+
+		shutil.rmtree(self.root)
+		self.root.mkdir(mode=0o700)
+		for relative in SERVER_PATHS.values():
+			(self.tmp / relative).parent.mkdir(parents=True, exist_ok=True)
+
+		for relative in box.get('dirs', []):
+			(self.root / relative).mkdir(parents=True, exist_ok=True)
+		for relative, text in box.get('files', {}).items():
+			path = self.root / relative
+			path.parent.mkdir(parents=True, exist_ok=True)
+			if text.startswith('hex:'):
+				path.write_bytes(bytes.fromhex(text.removeprefix('hex:')))
+			else:
+				path.write_text(text)
+		for relative, target in box.get('links', {}).items():
+			path = self.root / relative
+			path.parent.mkdir(parents=True, exist_ok=True)
+			path.symlink_to(target)
+
+		commands = box.get('commands', {})
+		answers  = {}
+
+		for line, out in commands.items():
+			command, _, args = line.partition(' ')
+			answers.setdefault(command, []).append(f'\t{shlex.quote(args)}) printf %s {shlex.quote(out)} ;;')
+		for command, cases in answers.items():
+			self.shell_fake(command, 'case "$*" in\n' + '\n'.join(cases) + '\nesac\nexit 0')
+
+		return self.root, lambda argv: commands.get(' '.join(argv), '')
+
+	def record_for(self, name: str, **override) -> dict:
+		'''
+		Return the platform record system/detect.py builds for a fixture, with override applied and the result checked
+
+		:param name: fixture name, without .json
+		:param override: record fields to replace
+		'''
+
+		detect = self.load('system/detect.py')
+		record = {**detect.build_record(detect.detect(*self.fixture_root(name))), **override}
+
+		return detect.check_record(record)
 
 	def assertNoIdentifiers(self, text: str):
 		'''

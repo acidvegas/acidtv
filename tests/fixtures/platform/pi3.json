@@ -1,0 +1,23 @@
+{
+	"files": {
+		"proc/meminfo": "MemTotal:         948000 kB\nMemFree:          474000 kB\nMemAvailable:     711000 kB\nBuffers:           20480 kB\n",
+		"etc/os-release": "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"13\"\nVERSION=\"13 (trixie)\"\nVERSION_CODENAME=trixie\nID=debian\nHOME_URL=\"https://www.debian.org/\"\nSUPPORT_URL=\"https://www.debian.org/support\"\nBUG_REPORT_URL=\"https://bugs.debian.org/\"\n",
+		"proc/cpuinfo": "processor\t: 0\nBogoMIPS\t: 38.40\nFeatures\t: fp asimd evtstrm crc32 cpuid\nCPU implementer\t: 0x41\nCPU architecture: 8\nCPU variant\t: 0x0\nCPU part\t: 0xd03\nCPU revision\t: 4\n\nprocessor\t: 1\nBogoMIPS\t: 38.40\nFeatures\t: fp asimd evtstrm crc32 cpuid\nCPU implementer\t: 0x41\nCPU architecture: 8\nCPU variant\t: 0x0\nCPU part\t: 0xd03\nCPU revision\t: 4\n\nprocessor\t: 2\nBogoMIPS\t: 38.40\nFeatures\t: fp asimd evtstrm crc32 cpuid\nCPU implementer\t: 0x41\nCPU architecture: 8\nCPU variant\t: 0x0\nCPU part\t: 0xd03\nCPU revision\t: 4\n\nprocessor\t: 3\nBogoMIPS\t: 38.40\nFeatures\t: fp asimd evtstrm crc32 cpuid\nCPU implementer\t: 0x41\nCPU architecture: 8\nCPU variant\t: 0x0\nCPU part\t: 0xd03\nCPU revision\t: 4\n\nRevision\t: a02082\nSerial\t\t: 00000000c0ffee12\nModel\t\t: Raspberry Pi 3 Model B Rev 1.2\n",
+		"proc/device-tree/model": "hex:5261737062657272792050692033204d6f64656c20422052657620312e3200"
+	},
+	"dirs": [
+		"dev",
+		"sys/bus/usb/devices",
+		"sys/class/net/lo"
+	],
+	"links": {},
+	"commands": {
+		"uname -m": "aarch64\n",
+		"systemd-detect-virt --vm": "none\n",
+		"gnome-shell --version": "",
+		"getconf PAGESIZE": "4096\n",
+		"df -Pm /": "Filesystem     1048576-blocks  Used Available Capacity Mounted on\n/dev/sda2               40000 20000     20000      50% /\n",
+		"df -Pm /boot": "Filesystem     1048576-blocks  Used Available Capacity Mounted on\n/dev/sda2               40000 20000     20000      50% /\n",
+		"mokutil --sb-state": ""
+	}
+}
