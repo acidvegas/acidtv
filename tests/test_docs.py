@@ -11,10 +11,13 @@ class TestDocs(SandboxedTestCase):
 	def test_sources_list_each_driver_at_its_pinned_commit(self):
 		text, script = (REPO / 'web/tvos/SOURCES.md').read_text(), (REPO / 'system/xbox-drivers.sh').read_text()
 
-		for licence, constant in (('GPL-2.0', 'XONE_COMMIT'), ('GPL-3.0', 'XPADNEO_COMMIT')):
-			commit = re.search(rf"^{constant}='([0-9a-f]{{40}})'", script, re.M).group(1)
-			self.assertIn(commit, text)
-			self.assertIn(licence, text)
+		for constant in ('XONE_COMMIT', 'XPADNEO_COMMIT'):
+			self.assertIn(re.search(rf"^{constant}='([0-9a-f]{{40}})'", script, re.M).group(1), text)
+
+		rows = {line.split('|')[1].strip(): line for line in text.splitlines() if line.startswith('| [x')}
+		self.assertIn('GPL-2.0 (its `LICENSE` file; its source headers say GPL-2.0-or-later)', rows['[xone](https://github.com/dlundqvist/xone)'])
+		self.assertIn('Kernel module source (`hid-xpadneo/src/**`): GPL-2.0-only. Everything else: GPL-3.0-or-later', rows['[xpadneo](https://github.com/atar-axis/xpadneo)'])
+		self.assertIn("This project does not redistribute it", text)
 
 		self.assertIn('never redistributed', text)
 
