@@ -184,7 +184,7 @@ save_state() {
 		set --
 	fi
 	state_py "$ROOT$STATE" "$XONE_OWNED" "$XONE_RECORDED" "$XONE_FW" "$XPADNEO_OWNED" "$XPADNEO_RECORDED" "$@" > "$TMP/state.json" || return 1
-	[ ! -s "$TMP/state.json" ] || sudo install -D -o root -g root -m 644 "$TMP/state.json" "$STATE"
+	[ ! -s "$TMP/state.json" ] || sudo install -D -o root -g root -m 644 /dev/stdin "$STATE" < "$TMP/state.json" # This shell opens the user's temp file, root never follows a link put in its place
 }
 
 # set_record <name> <owned> <version> - what the state file says about a driver
@@ -577,14 +577,15 @@ build() {
 	sudo dkms install -m "$1" -v "$2" -k "$KERNEL"
 }
 
-# firmware - download each missing dongle firmware, check the SHA-256 of the extracted file as xone's install/firmware.sh does, and place it only on a match
+# firmware - download each missing dongle firmware, copy the extracted file root-owned beside its place, check the SHA-256 of that copy as xone's install/firmware.sh does, and move it into place only on a match
+# The hash is checked on root's own copy, so a file swapped in the user's temp folder after a check is never placed
 firmware() {
 	status=0
 	set -- $XONE_FIRMWARE
 	while [ $# -ge 4 ]; do
-		dongle=$1 url=$2 hash=$3 member=$4 dir="$TMP/firmware-$1"
+		dongle=$1 url=$2 hash=$3 member=$4 dir="$TMP/firmware-$1" dest="/lib/firmware/xone_dongle_$1.bin"
 		shift 4
-		[ ! -f "$ROOT/lib/firmware/xone_dongle_$dongle.bin" ] || continue
+		[ ! -f "$ROOT$dest" ] || continue
 		mkdir "$dir" || { status=1; continue; }
 		if ! curl -fsSL --proto '=https' -o "$dir/driver.cab" "$url"; then
 			echo "  could not download the firmware of dongle $dongle, check the connection and run the installer again later"
@@ -592,10 +593,16 @@ firmware() {
 		elif ! bsdtar -xf "$dir/driver.cab" -C "$dir" "$member" >/dev/null 2>&1 || [ -L "$dir/$member" ] || [ ! -f "$dir/$member" ]; then
 			echo "  the firmware download of dongle $dongle has no $member, not installing the dongle firmware"
 			status=1
-		elif ! (cd "$dir" && printf '%s  %s\n' "$hash" "$member" | sha256sum -c --status -); then
+		elif ! sudo install -o root -g root -m 644 /dev/stdin "$dest.new" < "$dir/$member"; then
+			sudo rm -f "$dest.new"
+			echo "  could not place the firmware of dongle $dongle"
+			status=1
+		elif ! printf '%s  %s\n' "$hash" "$dest.new" | sudo sha256sum -c --status -; then
+			sudo rm -f "$dest.new"
 			echo "  checksum does not match, not installing the dongle firmware ($dongle)"
 			status=1
-		elif ! sudo install -o root -g root -m 644 "$dir/$member" "/lib/firmware/xone_dongle_$dongle.bin"; then
+		elif ! sudo mv -f "$dest.new" "$dest"; then
+			sudo rm -f "$dest.new"
 			echo "  could not place the firmware of dongle $dongle"
 			status=1
 		fi

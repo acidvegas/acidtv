@@ -28,7 +28,7 @@ KEY_NOTES      = ( # Printed before mokutil asks for its password, verbatim
 	'Plug in a keyboard for the next restart: a blue screen (MOK Manager) asks for this password, and it gives up after a short wait.',
 	'Pick Enroll MOK, then Continue, then type the password.',
 )
-SUDO_ALLOWED   = {'apt-get', 'mkdir', 'rm', 'tar', 'sed', 'install', 'dkms', 'udevadm', 'mokutil'}
+SUDO_ALLOWED   = {'apt-get', 'mkdir', 'rm', 'tar', 'sed', 'install', 'dkms', 'udevadm', 'mokutil', 'sha256sum', 'mv'}
 PLACED_ETC     = { # Where each config file lands, and the file of the root-owned copy it comes from
 	'/etc/modprobe.d/xone-blacklist.conf'               : f'{XONE_DIR}/install/modprobe.conf',
 	'/etc/modprobe.d/xpadneo.conf'                      : f'{XPADNEO_DIR}/etc-modprobe.d/xpadneo.conf',
@@ -123,7 +123,28 @@ case "$1" in
 			printf %s "$before" > "$FAKE_OUT/$(printf %s "$last" | tr / _)"
 			echo @@SUDO@@
 			exit 0 ;;
-		esac ;;
+		esac
+		if [ -n "${FAKE_FIRMWARE_SWAP:-}" ]; then # Root's copy of a firmware holds this, not what the script checked
+			case "$last" in /lib/firmware/*)
+				cat > /dev/null
+				printf %s "$FAKE_FIRMWARE_SWAP" > "$FAKE_OUT/$(printf %s "$last" | tr / _)"
+				echo @@SUDO@@
+				exit 0 ;;
+			esac
+		fi ;;
+	sha256sum) # Checks the copy sudo install saved for the path named on stdin
+		read -r sum file
+		printf '%s  %s\n' "$sum" "$FAKE_OUT/$(printf %s "$file" | tr / _)" | sha256sum -c --status -
+		status=$?
+		echo @@SUDO@@
+		exit $status ;;
+	mv)
+		mv -f "$FAKE_OUT/$(printf %s "$before" | tr / _)" "$FAKE_OUT/$(printf %s "$last" | tr / _)"
+		status=$?
+		echo @@SUDO@@
+		exit $status ;;
+	rm)
+		case "$last" in /lib/firmware/*) rm -f "$FAKE_OUT/$(printf %s "$last" | tr / _)" ;; esac ;;
 esac
 ''' + SHELL_FAKES['sudo'] # The shared fake copies the source of sudo install, a /usr/src copy only exists on a real box
 UNAME_FAKE  = 'case "$1" in -r) echo "${FAKE_KERNEL:-' + KERNEL + '}" ;; -m) echo x86_64 ;; *) echo Linux ;; esac'
@@ -254,12 +275,12 @@ class XboxDriverTests(SandboxedTestCase):
 
 	def firmware_installs(self, result) -> list[list[str]]:
 		'''
-		Return the sudo install calls that place a dongle firmware
+		Return the sudo mv calls that put a checked dongle firmware under its own name
 
 		:param result: the ScriptResult
 		'''
 
-		return [call for call in result.calls if call[:2] == ['sudo', 'install'] and call[-1].startswith('/lib/firmware/')]
+		return [call for call in result.calls if call[:2] == ['sudo', 'mv'] and call[-1].startswith('/lib/firmware/')]
 
 	def put_firmware(self):
 		'''Leave all four dongle firmware files on the box'''
@@ -524,9 +545,26 @@ class XboxDriverTests(SandboxedTestCase):
 		result = self.drivers(script=script, FAKE_BIN_FILE=str(self.write('firmware')))
 		self.assertEqual(result.returncode, 0, result.stdout)
 		self.assertEqual(sorted(c[-1] for c in self.firmware_installs(result)), sorted(f'/lib/firmware/xone_dongle_{d}.bin' for d in DONGLES))
-		for call in self.firmware_installs(result):
-			self.assertEqual(call[2:8], ['-o', 'root', '-g', 'root', '-m', '644'])
-			self.assertEqual(result.saved(call[-1]), 'firmware')
+		for dongle in DONGLES:
+			dest = f'/lib/firmware/xone_dongle_{dongle}.bin'
+			copy = result.calls.index(['sudo', 'install', '-o', 'root', '-g', 'root', '-m', '644', '/dev/stdin', dest + '.new']) # Read from the user's shell, root never opens the user's path
+			check = result.calls.index(['sudo', 'sha256sum', '-c', '--status', '-'], copy)
+			self.assertLess(check, result.calls.index(['sudo', 'mv', '-f', dest + '.new', dest]))
+			self.assertEqual(result.saved(dest), 'firmware')
+			self.assertFalse((result.out / (dest + '.new').replace('/', '_')).exists())
+
+	def test_firmware_hash_is_checked_on_the_root_copy(self):
+		script = self.with_hashes(hashlib.sha256(b'firmware').hexdigest())
+		result = self.drivers(script=script, FAKE_BIN_FILE=str(self.write('firmware')), FAKE_FIRMWARE_SWAP='swapped after the check')
+		self.assertEqual(result.returncode, 1)
+		self.assertIn('checksum does not match, not installing the dongle firmware', result.stdout)
+		self.assertEqual(self.firmware_installs(result), [])
+		for dongle in DONGLES:
+			dest = f'/lib/firmware/xone_dongle_{dongle}.bin'
+			self.assertIn(['sudo', 'rm', '-f', dest + '.new'], result.calls)
+			self.assertFalse((result.out / (dest + '.new').replace('/', '_')).exists()) # The copy that failed is gone
+			self.assertFalse((result.out / dest.replace('/', '_')).exists())
+		self.assertFalse(self.saved_state(result)['xone']['firmware'])
 
 	def test_flavour_headers_follow_the_kernel(self):
 		self.assertIn(['sudo', 'apt-get', 'install', '-y', 'linux-headers-amd64'], self.drivers(FAKE_KERNEL='6.12.38+deb13-amd64').calls)
@@ -596,8 +634,10 @@ class XboxDriverTests(SandboxedTestCase):
 			'cert'           : '',
 			'enrolled_by_us' : False,
 		})
-		for call in (c for c in result.calls if c[:2] == ['sudo', 'install'] and c[-1] == STATE):
-			self.assertEqual(call[2:9], ['-D', '-o', 'root', '-g', 'root', '-m', '644'])
+		writes = [c for c in result.calls if c[:2] == ['sudo', 'install'] and c[-1] == STATE]
+		self.assertTrue(writes)
+		for call in writes:
+			self.assertEqual(call[2:], ['-D', '-o', 'root', '-g', 'root', '-m', '644', '/dev/stdin', STATE]) # Read from the user's shell, root never opens the user's temp path
 
 	def test_ownership_is_claimed_before_the_first_change(self):
 		self.put_firmware()

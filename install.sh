@@ -281,7 +281,7 @@ if [ -f "$ROOT/etc/systemd/system/backkey.service" ]; then # Replaced by the rem
 	sudo rm -f /etc/systemd/system/backkey.service /usr/local/lib/acidtv/backkey.py
 fi
 sudo install -D -m 644 system/remote.py /usr/local/lib/acidtv/remote.py
-sudo install -D -o root -g root -m 644 "$NEW_RECORD" /usr/local/lib/acidtv/platform.json # What was found on this box, beside the helper
+sudo install -D -o root -g root -m 644 /dev/stdin /usr/local/lib/acidtv/platform.json < "$NEW_RECORD" # What was found on this box, beside the helper. This shell opens the temp file, root never follows a link put in its place
 sed -e "s#@HOME@#$HOME#" -e "s#@USER@#$USER#" system/remote.service | sudo tee /etc/systemd/system/acidtv-remote.service >/dev/null
 sudo systemctl daemon-reload
 sudo systemctl enable acidtv-remote

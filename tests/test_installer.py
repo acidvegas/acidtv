@@ -170,7 +170,7 @@ class InstallerTests(SandboxedTestCase):
 		result = self.installer('--yes')
 		self.assertEqual(result.returncode, 0, result.stderr)
 		call = next(c for c in result.calls if c[:2] == ['sudo', 'install'] and c[-1] == RECORD)
-		self.assertEqual(call[2:9], ['-D', '-o', 'root', '-g', 'root', '-m', '644'])
+		self.assertEqual(call[2:], ['-D', '-o', 'root', '-g', 'root', '-m', '644', '/dev/stdin', RECORD]) # Read from the user's shell, root never opens the user's temp path
 		self.assertEqual(json.loads(result.saved(RECORD))['tier'], 'light')
 		helper = next(n for n, c in enumerate(result.calls) if c[:2] == ['sudo', 'install'] and c[-1] == '/usr/local/lib/acidtv/remote.py')
 		self.assertEqual(result.calls[helper + 1], call) # Right beside the remote helper
