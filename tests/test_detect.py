@@ -17,7 +17,7 @@ import sandbox
 
 from sandbox import FIXTURES, SandboxedTestCase
 
-EXPECTED = {'stick': ('light', 'minimal', 1), 'stick-gen1': ('light', 'minimal', 1), 'optiplex': ('full', 'auto', 4), 'optiplex-netinst': ('light', 'auto', 4), 'core-m': ('full', 'reduced', 2), 'gnome-small': ('light', 'auto', 1), 'vm-demo': ('full', 'auto', 2), 'pi3': ('light', 'auto', 1)}
+EXPECTED = {'stick': ('light', 'minimal', 1), 'stick-gen1': ('light', 'minimal', 1), 'optiplex': ('full', 'auto', 4), 'optiplex-netinst': ('light', 'auto', 4), 'core-m': ('full', 'reduced', 2), 'gnome-small': ('light', 'auto', 1), 'vm-demo': ('full', 'auto', 2), 'hyperv': ('full', 'auto', 4), 'pi3': ('light', 'auto', 1)}
 EFIVAR   = 'sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c'
 TOUCHING = ((builtins, 'open'), (io, 'open'), (os, 'open'), (os, 'scandir'), (os, 'listdir'), (os, 'readlink'), (os, 'stat'), (os, 'lstat'), (os, 'access'), (glob, 'glob'), (glob, 'iglob')) # Every call detect.py could reach the filesystem with
 DUMP_ALLOWED = {'proc/meminfo', 'proc/cpuinfo', 'etc/os-release', 'proc/device-tree/model', 'sys/firmware/efi/fw_platform_size', EFIVAR, *(f'sys/class/net/wlan{n}/device/uevent' for n in range(8)), *(f'sys/bus/usb/devices/usb{n}/{key}' for n in range(8) for key in ('idVendor', 'idProduct')), *(f'dev/cec{n}' for n in range(8))} # Every file a fixture dump may hold
@@ -264,11 +264,40 @@ class DetectTests(SandboxedTestCase):
 		self.assertNotIn(' VM', self.detect.summary(self.record_for('stick'))[0])
 
 	def test_summary_notes_a_forced_or_kept_tier(self):
-		record = self.record_for('stick')
+		record = self.record_for('optiplex')
 		self.assertEqual(len(self.detect.summary(record)), 1)
-		self.assertEqual(self.detect.summary({**record, 'tier_source': 'forced'})[1:], ['chosen with --light'])
-		self.assertEqual(self.detect.summary({**self.record_for('optiplex'), 'tier_source': 'forced'})[1:], ['chosen with --full'])
+		self.assertEqual(self.detect.summary({**record, 'tier_source': 'forced'})[1:], ['chosen with --full'])
 		self.assertEqual(self.detect.summary({**record, 'tier_source': 'kept'})[1:], ['kept from the last install; --full or --light changes it'])
+		self.assertEqual(self.detect.summary({**self.record_for('stick'), 'tier_source': 'forced'})[1], 'chosen with --light') # Before the notes
+
+	def test_summary_notes_demo_boxes(self):
+		vm, hyperv = self.detect.summary(self.record_for('vm-demo')), self.detect.summary(self.record_for('hyperv'))
+		self.assertEqual(len(vm), 3)
+		self.assertIn('demo box', vm[1])
+		for words in ('passed-through GPU', 'console or a remote viewer', 'minimal effects', 'USB passthrough for remotes where the host has it', 'sound to the viewer'):
+			self.assertIn(words, vm[1])
+		self.assertTrue(vm[2].startswith('Synology VMM'))
+		self.assertIn('800x600 under UEFI', vm[2])
+		self.assertIn('web VNC console', vm[2])
+		self.assertEqual(len(hyperv), 2)
+		for words in ('Hyper-V', 'demo box', 'console or a remote viewer', 'minimal effects', 'no USB passthrough for Linux guests', 'phone remote'):
+			self.assertIn(words, hyperv[1])
+		self.assertNotIn('demo box', ' '.join(self.detect.summary({**self.record_for('vm-demo'), 'virt': 'none'})))
+		self.assertNotIn('demo box', ' '.join(self.detect.summary({**self.record_for('vm-demo'), 'virt': 'unknown'})))
+
+	def test_summary_says_how_to_get_the_full_tier(self):
+		for name in ('stick', 'optiplex-netinst'):
+			lines = self.detect.summary(self.record_for(name))
+			self.assertEqual(len(lines), 2, name)
+			for words in ('Ubuntu desktop', 'Debian with GNOME', '4 GB or more', 'full tier'):
+				self.assertIn(words, lines[1], name)
+		self.assertNotIn('Ubuntu desktop', ' '.join(self.detect.summary(self.record_for('gnome-small')))) # Light, but GNOME is there
+		self.assertNotIn('Ubuntu desktop', ' '.join(self.detect.summary({**self.record_for('optiplex'), 'tier': 'light', 'backend': 'sway', 'tier_source': 'forced'})))
+
+	def test_full_gnome_box_gets_neither_note(self):
+		lines = ' '.join(self.detect.summary(self.record_for('optiplex')))
+		self.assertNotIn('demo box', lines)
+		self.assertNotIn('Ubuntu desktop', lines)
 
 	def test_record_cli_matches_the_function(self):
 		root, _ = self.fixture_root('stick')

@@ -33,6 +33,11 @@ MINIMAL_CPU = ('Atom', 'x5-Z8', 'Z37')                  # Bay Trail and Cherry T
 REDUCED_CPU = re.compile(r'Core\(TM\) m[357]|Core m[357]') # Core m
 LIGHT_CPU   = 'x5-Z8'                                    # Cherry Trail is always light
 BACKENDS    = {'full': 'gnome', 'light': 'sway'}
+DEMO_VM     = 'Without a passed-through GPU this VM is a demo box: watched in its console or a remote viewer, with minimal effects, USB passthrough for remotes where the host has it, and sound to the viewer'
+SYNOLOGY    = 'Synology VMM, if this is one, is a demo box: emulated video only, 800x600 under UEFI, viewed in its web VNC console'
+HYPER_V     = 'Hyper-V is a demo box: watched in its console or a remote viewer, with minimal effects, and no USB passthrough for Linux guests, so the phone remote drives it'
+NO_GNOME    = 'Installing Ubuntu desktop, or Debian with GNOME, first gives the full tier on a box with 4 GB or more'
+SYNO_VIRT   = ('kvm', 'qemu') # What Synology VMM looks like from inside, the record cannot tell it apart
 CHOICES     = {'tier_source': ('detected', 'forced', 'kept'), 'effects_default': ('minimal', 'reduced', 'auto'), 'live_apps': (1, 2, 4), 'efi_bits': (32, 64, None)}
 IDENTIFIERS = ( # Shapes no text field may hold: MAC address, UUID, interface named after a MAC, machine-id, serial number, home folder
 	re.compile(r'(?i)\b([0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b'),
@@ -511,7 +516,7 @@ def dump(root: Path = Path('/'), run: Callable[[list[str]], str] = run_quiet) ->
 
 def summary(record: dict) -> list[str]:
 	'''
-	Return the lines that tell what was found and which tier was picked
+	Return the lines that tell what was found, which tier was picked, and the notes for demo boxes and boxes without GNOME
 
 	:param record: a checked platform record
 	'''
@@ -525,6 +530,16 @@ def summary(record: dict) -> list[str]:
 		lines.append(f'chosen with --{record["tier"]}')
 	elif record['tier_source'] == 'kept':
 		lines.append('kept from the last install; --full or --light changes it')
+
+	if record['virt'] == 'microsoft':
+		lines.append(HYPER_V)
+	elif record['virt'] not in ('none', 'unknown'):
+		lines.append(DEMO_VM)
+		if record['virt'] in SYNO_VIRT:
+			lines.append(SYNOLOGY)
+
+	if record['tier'] == 'light' and record['gnome_version'] is None:
+		lines.append(NO_GNOME)
 
 	return lines
 

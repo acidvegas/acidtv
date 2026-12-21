@@ -66,6 +66,11 @@ if [ -z "$DETECT_ONLY" ] && [ "$DIR" != "$HOME/acidtv" ]; then
 	exit 1
 fi
 
+if ! command -v python3 >/dev/null && [ -n "$DETECT_ONLY" ]; then # It changes nothing, so it installs nothing
+	echo '--detect-only needs python3 to look at this box: install python3 and run it again'
+	exit 1
+fi
+
 if ! command -v python3 >/dev/null; then
 	echo 'python3 is needed to look at this box, installing it (needs sudo)...'
 	sudo apt-get install -y python3

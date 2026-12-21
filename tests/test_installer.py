@@ -167,6 +167,26 @@ class InstallerTests(SandboxedTestCase):
 		self.assertIn('python3 is needed', result.stdout)
 		self.assertEqual(result.returncode, 1) # The fake apt-get installs nothing, so it stops
 
+	def test_detect_only_never_installs_python(self):
+		result = self.installer('--detect-only', without=('python3',))
+		self.assertEqual(result.returncode, 1)
+		self.assertEqual(result.calls, [])
+		self.assertIn('--detect-only needs python3', result.stdout)
+		self.assertEqual(list(result.out.iterdir()), [])
+
+	def test_summary_shows_the_demo_box_and_gnome_notes(self):
+		for args in (('--detect-only',), ('--yes',)):
+			vm = self.installer(*args, fixture='vm-demo').stdout
+			self.assertIn('demo box', vm)
+			self.assertIn('800x600', vm)
+			self.assertIn('no USB passthrough for Linux guests', self.installer(*args, fixture='hyperv').stdout)
+			netinst = self.installer(*args, fixture='optiplex-netinst').stdout
+			self.assertIn('Debian with GNOME', netinst)
+			self.assertLess(netinst.index('Debian with GNOME'), netinst.index('{' if args == ('--detect-only',) else 'Steps that need sudo'))
+			full = self.installer(*args, fixture='optiplex').stdout
+			self.assertNotIn('demo box', full)
+			self.assertNotIn('Debian with GNOME', full)
+
 	def test_saying_no_changes_nothing(self):
 		result = self.installer(input='n\n')
 		self.assertEqual(result.returncode, 0, result.stderr)
