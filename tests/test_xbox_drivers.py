@@ -1,0 +1,486 @@
+# acidtv - Developed by acidvegas in Python (https://github.com/acidvegas/acidtv)
+# tests/test_xbox_drivers.py - system/xbox-drivers.sh against fake git, dkms, apt-get, sudo, curl, bsdtar and uname
+
+import hashlib
+import io
+import json
+import re
+import tarfile
+import unittest
+
+from sandbox import REPO, SHELL_FAKES, SandboxedTestCase
+
+
+SCRIPT         = 'system/xbox-drivers.sh'
+STATE          = '/usr/local/lib/acidtv/xbox-drivers.json'
+XONE_URL       = 'https://github.com/dlundqvist/xone'
+XONE_COMMIT    = 'f2aa9fe01103d7600553b505b298ff0bd47ff280'
+XPADNEO_URL    = 'https://github.com/atar-axis/xpadneo'
+XPADNEO_COMMIT = 'e8f103a77f777c2c54536dd947969cf228699c13'
+XONE_DIR       = '/usr/src/xone-0.5.8'
+XPADNEO_DIR    = '/usr/src/hid-xpadneo-v0.10.5'
+KERNEL         = '7.0.0-48-generic'
+DONGLES        = ('02e6', '02fe', '02f9', '091e')
+SUDO_ALLOWED   = {'apt-get', 'mkdir', 'rm', 'tar', 'sed', 'install', 'dkms', 'udevadm', 'mokutil'}
+PLACED_ETC     = { # Where each config file lands, and the file of the root-owned copy it comes from
+	'/etc/modprobe.d/xone-blacklist.conf'               : f'{XONE_DIR}/install/modprobe.conf',
+	'/etc/modprobe.d/xpadneo.conf'                      : f'{XPADNEO_DIR}/etc-modprobe.d/xpadneo.conf',
+	'/etc/udev/rules.d/60-xpadneo.rules'                : f'{XPADNEO_DIR}/etc-udev-rules.d/60-xpadneo.rules',
+	'/etc/udev/rules.d/70-xpadneo-disable-hidraw.rules' : f'{XPADNEO_DIR}/etc-udev-rules.d/70-xpadneo-disable-hidraw.rules',
+}
+SOURCES        = { # A few files of each pinned tree, enough for the script to stage and copy
+	'xone/dkms.conf'                                              : 'PACKAGE_NAME="xone"\nPACKAGE_VERSION="#VERSION#"\nAUTOINSTALL="yes"\n',
+	'xone/bus/bus.c'                                              : 'MODULE_VERSION("#VERSION#");\n',
+	'xone/transport/dongle.c'                                     : 'MODULE_VERSION("#VERSION#");\n',
+	'xone/install/modprobe.conf'                                  : 'blacklist xpad\nblacklist mt76x2u\n',
+	'xone/install.sh'                                             : 'find "$source" -exec sed -i "s/#VERSION#/$version/" {} +\n',
+	'xpadneo/hid-xpadneo/dkms.conf.in'                            : 'PACKAGE_NAME="hid-xpadneo"\nPACKAGE_VERSION="@DO_NOT_CHANGE@"\nAUTOINSTALL="yes"\n\nPOST_INSTALL="dkms.post_install"\nPOST_REMOVE="dkms.post_remove"\n',
+	'xpadneo/hid-xpadneo/dkms.post_install'                       : '#!/bin/sh\n',
+	'xpadneo/hid-xpadneo/etc-modprobe.d/xpadneo.conf'             : 'alias hid:b0005g*v0000045Ep000002E0 hid_xpadneo\n',
+	'xpadneo/hid-xpadneo/etc-udev-rules.d/60-xpadneo.rules'       : '# Mark devices supported by xpadneo\n',
+	'xpadneo/hid-xpadneo/etc-udev-rules.d/70-xpadneo-disable-hidraw.rules' : '# hidraw\n',
+	'xpadneo/install.sh'                                          : '#!/bin/bash\n',
+}
+
+GIT_FAKE = '''
+[ "$1" = -c ] && shift 2
+case "${PWD##*/}" in
+	xone)    name=xone    head=${FAKE_HEAD_XONE:-@XONE@} ;;
+	xpadneo) name=xpadneo head=${FAKE_HEAD_XPADNEO:-@XPADNEO@} ;;
+	*)       echo "git outside a clone: $PWD" >&2; exit 1 ;;
+esac
+case "$1" in
+	init|checkout) exit 0 ;;
+	fetch)
+		for arg in "$@"; do [ "$arg" = "${FAKE_FETCH_FAIL:-}" ] && exit 128; done
+		exit 0 ;;
+	rev-parse) echo "$head" ;;
+	archive)
+		out= tree=
+		shift
+		while [ $# -gt 0 ]; do
+			case "$1" in -o) out=$2; shift ;; --*) ;; *) tree=$1 ;; esac
+			shift
+		done
+		src="$FAKE_SRC/$name"
+		case "$tree" in *:*) src="$src/${tree#*:}" ;; esac
+		tar -c -f "$out" -C "$src" . ;;
+	*) exit 1 ;;
+esac'''.replace('@XONE@', XONE_COMMIT).replace('@XPADNEO@', XPADNEO_COMMIT)
+DKMS_FAKE = '''
+[ "$1" = status ] || exit 0
+shift
+module= version=
+while [ $# -gt 0 ]; do
+	case "$1" in -m) module=$2; shift ;; -v) version=$2; shift ;; esac
+	shift
+done
+printf '%s\\n' "${FAKE_DKMS_STATUS:-}" | while IFS= read -r line; do
+	case "$line" in "$module/"*) ;; *) continue ;; esac
+	if [ -n "$version" ]; then
+		case "$line" in "$module/$version,"*|"$module/$version:"*) ;; *) continue ;; esac
+	fi
+	echo "$line"
+done'''
+SUDO_FAKE = '''
+last=
+for arg in "$@"; do before=$last; last=$arg; done
+case "$1" in
+	apt-get)
+		for arg in "$@"; do
+			for bad in ${FAKE_APT_FAIL:-}; do [ "$arg" = "$bad" ] && exit 100; done
+		done ;;
+	dkms)
+		[ "$2 $4" = "${FAKE_DKMS_FAIL:-}" ] && exit 1 ;;
+	tar)
+		cat > "$FAKE_OUT/tar$(printf %s "$last" | tr / _)"
+		echo @@SUDO@@
+		exit 0 ;;
+	install)
+		case "$before" in /usr/src/*)
+			printf %s "$before" > "$FAKE_OUT/$(printf %s "$last" | tr / _)"
+			echo @@SUDO@@
+			exit 0 ;;
+		esac ;;
+esac
+''' + SHELL_FAKES['sudo'] # The shared fake copies the source of sudo install, a /usr/src copy only exists on a real box
+UNAME_FAKE  = 'case "$1" in -r) echo "${FAKE_KERNEL:-' + KERNEL + '}" ;; -m) echo x86_64 ;; *) echo Linux ;; esac'
+CURL_FAKE   = '''
+while [ $# -gt 0 ]; do
+	[ "$1" = -o ] && { cp "$FAKE_CURL_FILE" "$2"; exit; }
+	shift
+done
+exit 22'''
+BSDTAR_FAKE = '''
+archive= folder=
+while [ $# -gt 1 ]; do
+	case "$1" in -xf) archive=$2; shift ;; -C) folder=$2; shift ;; esac
+	shift
+done
+cp "${FAKE_BIN_FILE:-$archive}" "$folder/$1"'''
+
+
+class XboxDriverTests(SandboxedTestCase):
+	'''system/xbox-drivers.sh install: pinned commits, root-owned copies, DKMS, the dongle firmware and the state file'''
+
+	def setUp(self):
+		super().setUp()
+		self.src = self.tmp / 'src'
+		for relative, text in SOURCES.items():
+			(self.src / relative).parent.mkdir(parents=True, exist_ok=True)
+			(self.src / relative).write_text(text)
+		self.cab = self.write('a cabinet file')
+		for name, body in (('git', GIT_FAKE), ('dkms', DKMS_FAKE), ('sudo', SUDO_FAKE), ('uname', UNAME_FAKE), ('curl', CURL_FAKE), ('bsdtar', BSDTAR_FAKE)):
+			self.shell_fake(name, body)
+
+	def write(self, text: str, name: str | None = None):
+		'''
+		Write text to a new file in the temp folder and return its path
+
+		:param text: what the file holds
+		:param name: file name, a numbered one when not given
+		'''
+
+		path = self.tmp / (name or f'file-{len(list(self.tmp.glob("file-*")))}')
+		path.write_text(text)
+
+		return path
+
+	def put(self, relpath: str, text: str = ''):
+		'''
+		Create a file under the fake root, as if it were on the box
+
+		:param relpath: path on the box
+		:param text: what it holds
+		'''
+
+		path = self.root / relpath.lstrip('/')
+		path.parent.mkdir(parents=True, exist_ok=True)
+		path.write_text(text)
+
+	def drivers(self, *args: str, script=SCRIPT, **env: str):
+		'''
+		Run install on a Debian box without Secure Boot, outside a VM, with room to spare, then args, and return the ScriptResult
+
+		:param args: more arguments, a later flag wins over the defaults
+		:param script: the script, a test's own copy when given
+		:param env: variables added to its environment
+		'''
+
+		env = {'ACIDTV_ROOT': str(self.root), 'FAKE_SRC': str(self.src), 'FAKE_CURL_FILE': str(self.cab), **env}
+
+		return self.run_script(script, 'install', '--distro', 'debian', '--secure-boot', 'no', '--virt', 'none', '--free-mb', '5000', *args, env=env)
+
+	def with_hashes(self, digest: str):
+		'''
+		Copy the script with every XONE_FIRMWARE hash replaced by digest, return the copy's path
+
+		:param digest: SHA-256 in hex
+		'''
+
+		text, count = re.subn(r'\b[0-9a-f]{64}\b', digest, (REPO / SCRIPT).read_text())
+		self.assertEqual(count, len(DONGLES))
+		path = self.tmp / 'xbox-drivers.sh'
+		path.write_text(text)
+
+		return path
+
+	def staged(self, result, folder: str) -> dict[str, str]:
+		'''
+		Return the files the root tar received for folder, by name
+
+		:param result: the ScriptResult
+		:param folder: the /usr/src folder
+		'''
+
+		data = (result.out / ('tar' + folder.replace('/', '_'))).read_bytes()
+
+		with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+			return {member.name.removeprefix('./'): archive.extractfile(member).read().decode() for member in archive.getmembers() if member.isfile()}
+
+	def sudo(self, result) -> list[list[str]]:
+		'''
+		Return the calls made through sudo, without sudo
+
+		:param result: the ScriptResult
+		'''
+
+		return [call[1:] for call in result.calls if call[0] == 'sudo']
+
+	def firmware_installs(self, result) -> list[list[str]]:
+		'''
+		Return the sudo install calls that place a dongle firmware
+
+		:param result: the ScriptResult
+		'''
+
+		return [call for call in result.calls if call[:2] == ['sudo', 'install'] and call[-1].startswith('/lib/firmware/')]
+
+	def put_firmware(self):
+		'''Leave all four dongle firmware files on the box'''
+
+		for dongle in DONGLES:
+			self.put(f'/lib/firmware/xone_dongle_{dongle}.bin', 'firmware')
+
+	def put_configs(self):
+		'''Leave every config file the drivers place on the box'''
+
+		for path in PLACED_ETC:
+			self.put(path)
+
+	def test_dry_run_touches_nothing(self):
+		result = self.drivers('--dry-run')
+		for text in (XONE_COMMIT, XPADNEO_COMMIT, XONE_DIR, XPADNEO_DIR):
+			self.assertIn(text, result.stdout)
+		self.assertEqual(result.returncode, 0)
+		self.assertEqual(result.calls, [])
+
+	def test_installs_both_by_commit_through_dkms(self):
+		self.put_firmware()
+		result = self.drivers()
+		calls  = result.calls
+		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+		self.assertIn(['git', 'fetch', '-q', '--depth', '1', XONE_URL, XONE_COMMIT], calls)
+		self.assertIn(['git', 'fetch', '-q', '--depth', '1', XPADNEO_URL, XPADNEO_COMMIT], calls)
+		self.assertFalse(any('--branch' in c or 'v0.5.8' in c for c in calls if c[0] == 'git'))
+		for module, version in (('xone', '0.5.8'), ('hid-xpadneo', 'v0.10.5')):
+			for verb in ('add', 'build', 'install'):
+				self.assertTrue(any(c[:6] == ['sudo', 'dkms', verb, '-m', module, '-v'] and version in c for c in calls), (module, verb))
+			self.assertIn(['sudo', 'tar', '-x', '--no-same-owner', '-C', f'/usr/src/{module}-{version}'], calls)
+		for verb in ('build', 'install'):
+			self.assertTrue(all(c[-2:] == ['-k', KERNEL] for c in calls if c[:3] == ['sudo', 'dkms', verb]))
+
+	def test_sudo_never_runs_a_downloaded_file(self):
+		for result in (self.drivers(), self.drivers(FAKE_HEAD_XONE='0' * 40)):
+			for call in result.calls:
+				if call[0] == 'sudo':
+					self.assertIn(call[1], SUDO_ALLOWED, call)
+			etc = [c for c in result.calls if c[:2] == ['sudo', 'install'] and c[-1].startswith('/etc/')]
+			self.assertTrue(etc and all(c[-2].startswith('/usr/src/') for c in etc), etc)
+
+	def test_every_config_is_placed_from_the_root_owned_copy(self):
+		result = self.drivers()
+		for dest, source in PLACED_ETC.items():
+			self.assertEqual(result.saved(dest), source)
+			self.assertTrue(any(c[:2] == ['sudo', 'install'] and c[-2:] == [source, dest] and '-o' in c and 'root' in c and '644' in c for c in result.calls), dest)
+		self.assertIn(['sudo', 'udevadm', 'control', '--reload'], result.calls)
+
+	def test_xone_version_is_set_before_the_root_copy(self):
+		result = self.drivers()
+		files  = self.staged(result, XONE_DIR)
+		self.assertIn('PACKAGE_VERSION="0.5.8"', files['dkms.conf'])
+		self.assertEqual(files['bus/bus.c'], 'MODULE_VERSION("0.5.8");\n')
+		self.assertEqual(files['transport/dongle.c'], 'MODULE_VERSION("0.5.8");\n')
+		self.assertFalse([name for name, text in files.items() if '#VERSION#' in text and name.endswith(('.c', 'dkms.conf'))])
+		self.assertFalse(any('#VERSION#' in ' '.join(c) for c in self.sudo(result)))
+
+	def test_xpadneo_hooks_are_stripped_from_the_root_owned_copy(self):
+		result = self.drivers()
+		files  = self.staged(result, XPADNEO_DIR)
+		self.assertIn('PACKAGE_VERSION="v0.10.5"', files['dkms.conf'])
+		strip  = [c for c in result.calls if c[:2] == ['sudo', 'sed'] and c[-1] == f'{XPADNEO_DIR}/dkms.conf']
+		self.assertTrue(strip, 'no sed on the root-owned dkms.conf')
+		self.assertTrue(any('POST_INSTALL' in arg for arg in strip[0]) and any('POST_REMOVE' in arg for arg in strip[0]), strip)
+		order = [i for i, c in enumerate(result.calls) if c[:2] == ['sudo', 'tar'] and c[-1] == XPADNEO_DIR] + [result.calls.index(strip[0])]
+		order.append(next(i for i, c in enumerate(result.calls) if c[:3] == ['sudo', 'dkms', 'add'] and 'hid-xpadneo' in c))
+		self.assertEqual(order, sorted(order), 'copy, then strip the hooks, then dkms add')
+
+	def test_stray_ertm_override_is_removed(self):
+		self.put('/etc/modprobe.d/99-xpadneo-bluetooth.conf', 'options bluetooth disable_ertm=Y\n')
+		self.assertIn(['sudo', 'rm', '-f', '/etc/modprobe.d/99-xpadneo-bluetooth.conf'], self.drivers().calls)
+		(self.root / 'etc/modprobe.d/99-xpadneo-bluetooth.conf').unlink()
+		self.assertFalse(any('99-xpadneo-bluetooth.conf' in ' '.join(c) for c in self.drivers().calls))
+
+	def test_commit_mismatch_stops_only_that_driver(self):
+		result = self.drivers(FAKE_HEAD_XONE='0' * 40)
+		self.assertEqual(result.returncode, 1)
+		self.assertIn('not the pinned commit', result.stdout)
+		self.assertFalse(any('xone' in ' '.join(c) for c in result.calls if c[0] == 'sudo' and c[1] != 'apt-get'))
+		self.assertTrue(any(c[:3] == ['sudo', 'dkms', 'install'] and 'hid-xpadneo' in c for c in result.calls))
+
+	def test_fetch_failure_skips_and_says_so(self):
+		result = self.drivers(FAKE_FETCH_FAIL=XPADNEO_URL)
+		self.assertEqual(result.returncode, 1)
+		self.assertIn('could not download xpadneo', result.stdout)
+		self.assertFalse(any('hid-xpadneo' in c for c in result.calls if c[:2] == ['sudo', 'dkms']))
+		self.assertTrue(any(c[:3] == ['sudo', 'dkms', 'install'] and 'xone' in c for c in result.calls))
+
+	def test_newer_version_is_left_alone(self):
+		self.put_firmware()
+		result = self.drivers(FAKE_DKMS_STATUS=f'hid-xpadneo/v0.11-pre-117-g75158dd, {KERNEL}, x86_64: installed')
+		self.assertIn('newer', result.stdout)
+		self.assertFalse(any('hid-xpadneo' in ' '.join(c) for c in result.calls if c[:2] == ['sudo', 'dkms']))
+		self.assertFalse(any(c[-1].startswith('/etc/udev/') for c in result.calls if c[:2] == ['sudo', 'install']))
+		self.assertEqual(result.returncode, 0)
+
+	def test_same_version_installed_with_firmware_is_skipped(self):
+		self.put_firmware()
+		self.put_configs()
+		result = self.drivers(FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: installed\nhid-xpadneo/v0.10.5, {KERNEL}, x86_64: installed')
+		self.assertEqual(result.returncode, 0)
+		self.assertIn('already installed', result.stdout)
+		self.assertFalse([c for c in result.calls if c[0] in ('git', 'curl')])
+		self.assertFalse([c for c in self.sudo(result) if c[0] != 'apt-get' and c[-1] != STATE])
+
+	def test_missing_config_is_placed_without_a_rebuild(self):
+		self.put_firmware()
+		self.put_configs()
+		(self.root / 'etc/udev/rules.d/60-xpadneo.rules').unlink()
+		result = self.drivers(FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: installed\nhid-xpadneo/v0.10.5, {KERNEL}, x86_64: installed')
+		self.assertEqual(result.returncode, 0)
+		self.assertFalse([c for c in result.calls if c[0] == 'git'])
+		self.assertFalse([c for c in result.calls if c[:2] == ['sudo', 'dkms']])
+		self.assertEqual(result.saved('/etc/udev/rules.d/60-xpadneo.rules'), PLACED_ETC['/etc/udev/rules.d/60-xpadneo.rules'])
+
+	def test_installed_for_another_kernel_is_built_for_this_one(self):
+		result = self.drivers(FAKE_DKMS_STATUS='xone/0.5.8, 6.1.0-18-amd64, x86_64: installed')
+		self.assertFalse(any(c[:3] == ['sudo', 'dkms', 'add'] and 'xone' in c for c in result.calls))
+		for verb in ('build', 'install'):
+			self.assertIn(['sudo', 'dkms', verb, '-m', 'xone', '-v', '0.5.8', '-k', KERNEL], result.calls)
+
+	def test_interrupted_install_is_finished_on_rerun(self):
+		result = self.drivers(FAKE_DKMS_STATUS='xone/0.5.8: added')
+		self.assertFalse(any(c[:3] == ['sudo', 'dkms', 'add'] and 'xone' in c for c in result.calls))
+		self.assertTrue(any(c[:3] == ['sudo', 'dkms', 'build'] and 'xone' in c for c in result.calls))
+		self.assertIn(['sudo', 'rm', '-rf', XONE_DIR], result.calls) # A half-extracted copy is replaced
+
+	def test_built_but_not_installed_is_only_installed(self):
+		result = self.drivers(FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: built')
+		self.assertFalse(any(c[:3] in (['sudo', 'dkms', 'add'], ['sudo', 'dkms', 'build']) and 'xone' in c for c in result.calls))
+		self.assertIn(['sudo', 'dkms', 'install', '-m', 'xone', '-v', '0.5.8', '-k', KERNEL], result.calls)
+
+	def test_failed_build_places_no_blacklist(self):
+		result = self.drivers(FAKE_DKMS_FAIL='build xone')
+		self.assertEqual(result.returncode, 1)
+		self.assertFalse(any(c[-1] == '/etc/modprobe.d/xone-blacklist.conf' for c in result.calls if c[:2] == ['sudo', 'install']))
+		self.assertFalse(any(c[:3] == ['sudo', 'dkms', 'install'] and 'xone' in c for c in result.calls))
+		self.assertEqual(self.firmware_installs(result), [])
+
+	def test_missing_firmware_fetches_only_the_firmware(self):
+		self.put_configs()
+		result = self.drivers(FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: installed')
+		self.assertFalse(any(c[0] == 'git' and XONE_URL in c for c in result.calls))
+		self.assertFalse(any(c[:2] == ['sudo', 'dkms'] and 'xone' in c for c in result.calls))
+		self.assertTrue(any(c[0] == 'curl' for c in result.calls))
+
+	def test_present_firmware_is_kept(self):
+		self.put('/lib/firmware/xone_dongle_02e6.bin', 'firmware')
+		result = self.drivers()
+		urls   = [c[-1] for c in result.calls if c[0] == 'curl']
+		self.assertEqual(len(urls), 3)
+		self.assertFalse(any('2ea9591b' in url for url in urls))
+
+	def test_firmware_is_downloaded_over_https_only(self):
+		for call in (c for c in self.drivers().calls if c[0] == 'curl'):
+			self.assertEqual(call[1:4], ['-fsSL', '--proto', '=https'])
+			self.assertTrue(call[-1].startswith('https://'))
+
+	def test_firmware_checksum_mismatch_fails_closed(self):
+		result = self.drivers(FAKE_CURL_FILE=str(self.write('not the archive')))
+		self.assertIn('checksum does not match, not installing the dongle firmware', result.stdout)
+		self.assertEqual(result.returncode, 1)
+		self.assertEqual(self.firmware_installs(result), [])
+		self.assertNotEqual(json.loads(result.saved(STATE))['xone'], '0.5.8')
+
+	def test_firmware_checksum_is_of_the_extracted_file(self):
+		cab    = self.write('the cabinet')
+		script = self.with_hashes(hashlib.sha256(b'the cabinet').hexdigest())
+		result = self.drivers(script=script, FAKE_CURL_FILE=str(cab), FAKE_BIN_FILE=str(self.write('tampered firmware')))
+		self.assertIn('checksum does not match', result.stdout)
+		self.assertEqual(result.returncode, 1)
+		self.assertEqual(self.firmware_installs(result), [])
+
+	def test_firmware_checksum_match_installs_all_four(self):
+		script = self.with_hashes(hashlib.sha256(b'firmware').hexdigest())
+		result = self.drivers(script=script, FAKE_BIN_FILE=str(self.write('firmware')))
+		self.assertEqual(result.returncode, 0, result.stdout)
+		self.assertEqual(sorted(c[-1] for c in self.firmware_installs(result)), sorted(f'/lib/firmware/xone_dongle_{d}.bin' for d in DONGLES))
+		for call in self.firmware_installs(result):
+			self.assertEqual(call[2:8], ['-o', 'root', '-g', 'root', '-m', '644'])
+			self.assertEqual(result.saved(call[-1]), 'firmware')
+
+	def test_flavour_headers_follow_the_kernel(self):
+		self.assertIn(['sudo', 'apt-get', 'install', '-y', 'linux-headers-amd64'], self.drivers(FAKE_KERNEL='6.12.38+deb13-amd64').calls)
+		self.assertIn(['sudo', 'apt-get', 'install', '-y', 'linux-headers-generic'], self.drivers(FAKE_KERNEL='7.0.0-48-generic').calls)
+
+	def test_missing_headers_skip_with_a_message(self):
+		result = self.drivers(FAKE_APT_FAIL=f'linux-headers-{KERNEL}')
+		self.assertEqual(result.returncode, 1)
+		self.assertIn('kernel headers', result.stdout)
+		self.assertFalse([c for c in result.calls if c[0] == 'git' or c[:2] == ['sudo', 'dkms']])
+
+	def test_flavour_headers_failure_only_warns(self):
+		self.put_firmware()
+		result = self.drivers(FAKE_APT_FAIL='linux-headers-generic')
+		self.assertIn('linux-headers-generic', result.stdout)
+		self.assertTrue(any(c[:3] == ['sudo', 'dkms', 'install'] for c in result.calls))
+		self.assertEqual(result.returncode, 0)
+
+	def test_prerequisite_failure_skips(self):
+		result = self.drivers(FAKE_APT_FAIL='dkms')
+		self.assertEqual(result.returncode, 1)
+		self.assertIn('prerequisites', result.stdout)
+		self.assertIn(['sudo', 'apt-get', 'install', '-y', 'dkms', 'gcc', 'make', 'git', 'curl', 'libarchive-tools', 'bluez'], result.calls)
+		self.assertFalse([c for c in result.calls if c[0] == 'git' or c[:2] == ['sudo', 'dkms']])
+
+	def test_other_distributions_get_instructions(self):
+		result = self.drivers('--distro', 'fedora')
+		for text in (XONE_URL, XONE_COMMIT, XPADNEO_URL, XPADNEO_COMMIT, 'build them with DKMS yourself'):
+			self.assertIn(text, result.stdout)
+		self.assertEqual(result.returncode, 0)
+		self.assertEqual(result.calls, [])
+
+	def test_ubuntu_like_distributions_are_set_up(self):
+		result = self.drivers('--distro', 'linuxmint ubuntu debian')
+		self.assertTrue(any(c[:3] == ['sudo', 'dkms', 'install'] for c in result.calls))
+
+	def test_low_disk_skips(self):
+		result = self.drivers('--free-mb', '100')
+		self.assertEqual(result.returncode, 1)
+		self.assertIn('free space', result.stdout)
+		self.assertEqual(result.calls, [])
+
+	def test_refuses_to_run_as_root(self):
+		self.shell_fake('id', 'echo 0')
+		result = self.drivers()
+		self.assertEqual(result.returncode, 1)
+		self.assertIn('not as root', result.stdout + result.stderr)
+		self.assertEqual([c for c in result.calls if c[0] != 'id'], [])
+
+	def test_bad_arguments_are_usage_errors(self):
+		for args in ((), ('remove',), ('install', '--secure-boot', 'maybe'), ('install', '--free-mb', 'lots'), ('install', '--virt')):
+			result = self.run_script(SCRIPT, *args, env={'ACIDTV_ROOT': str(self.root)})
+			self.assertEqual(result.returncode, 2, args)
+			self.assertEqual(result.calls, [])
+
+	def test_temp_clone_is_removed(self):
+		self.drivers()
+		self.drivers(FAKE_HEAD_XONE='0' * 40)
+		self.assertEqual(list((self.tmp / 't').iterdir()), [])
+
+	def test_state_file_is_written_root_owned(self):
+		self.put_firmware()
+		result = self.drivers()
+		saved  = json.loads(result.saved(STATE))
+		self.assertEqual(saved, {'xone': '0.5.8', 'xpadneo': 'v0.10.5', 'cert': '', 'enrolled_by_us': False})
+		call = next(c for c in result.calls if c[:2] == ['sudo', 'install'] and c[-1] == STATE)
+		self.assertEqual(call[2:9], ['-D', '-o', 'root', '-g', 'root', '-m', '644'])
+
+	def test_state_records_only_the_driver_that_built(self):
+		self.put(STATE, json.dumps({'xone': '0.5.8', 'xpadneo': '', 'cert': '/var/lib/dkms/mok.pub', 'enrolled_by_us': True}))
+		saved = json.loads(self.drivers(FAKE_HEAD_XONE='0' * 40).saved(STATE))
+		self.assertEqual(saved, {'xone': '', 'xpadneo': 'v0.10.5', 'cert': '/var/lib/dkms/mok.pub', 'enrolled_by_us': True})
+
+	def test_state_keeps_a_newer_driver_it_did_not_install(self):
+		self.put_firmware()
+		saved = json.loads(self.drivers(FAKE_DKMS_STATUS=f'hid-xpadneo/v0.11-pre-117-g75158dd, {KERNEL}, x86_64: installed').saved(STATE))
+		self.assertEqual(saved, {'xone': '0.5.8', 'xpadneo': '', 'cert': '', 'enrolled_by_us': False})
+
+	def test_nothing_built_writes_no_state(self):
+		result = self.drivers(FAKE_FETCH_FAIL=XONE_URL, FAKE_HEAD_XPADNEO='0' * 40)
+		self.assertEqual(result.returncode, 1)
+		self.assertFalse(any(c[-1] == STATE for c in result.calls))
+
+
+if __name__ == '__main__':
+	unittest.main()
