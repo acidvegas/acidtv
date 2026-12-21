@@ -1003,7 +1003,8 @@ class XboxDriverTests(SandboxedTestCase):
 		self.assertIn(['sudo', 'mokutil', '--delete', DKMS_KEY], result.calls)
 		self.assertIn('Pick Delete MOK, then Continue, then type the password.', result.stdout)
 		self.assertLess(result.stdout.index('Delete MOK'), result.stdout.index('@@SUDO@@', result.stdout.index('[y/N]'))) # The steps come before mokutil asks
-		self.assertIn(['sudo', 'rm', '-f', STATE], result.calls)
+		self.assertEqual(self.saved_state(result), state(None, None, cert=DKMS_KEY, enrolled_by_us=True)) # Kept until mokutil says it is gone
+		self.assertNotIn(['sudo', 'rm', '-f', STATE], result.calls)
 		self.put_state(enrolled_by_us=False, cert=DKMS_KEY)
 		result = self.remove(tty=True, input='y\n')
 		self.assertNotIn('Secure Boot key', result.stdout)
@@ -1016,10 +1017,48 @@ class XboxDriverTests(SandboxedTestCase):
 		self.assertEqual(result.returncode, 0, result.stdout)
 		self.assertIn('No Xbox drivers installed by ACID TV, nothing to remove', result.stdout)
 		self.assertIn('Run ./install.sh --remove-drivers again at a keyboard to also remove the Secure Boot key', result.stdout)
-		self.assertFalse([c for c in result.calls if c[0] == 'sudo']) # No terminal: no prompt, and the file stays as it is
-		result = self.remove(tty=True, input='y\n')
+		self.assertEqual(self.sudo(result), [['-n', 'mokutil', '--test-key', SHIM_KEY]]) # No terminal: only the check, no prompt, and the file stays as it is
+		result = self.remove(tty=True, input='y\n') # Still enrolled, also after an earlier delete that MOK Manager did not finish: offered again
 		self.assertEqual(result.returncode, 0, result.stdout)
-		self.assertEqual(self.sudo(result), [['mokutil', '--delete', SHIM_KEY], ['rm', '-f', STATE]])
+		self.assertEqual(self.sudo(result), [['mokutil', '--test-key', SHIM_KEY], ['mokutil', '--delete', SHIM_KEY]]) # The file stays until the key is gone
+
+	def test_deleted_key_is_forgotten_once_gone(self):
+		self.put(STATE, json.dumps({'cert': SHIM_KEY, 'enrolled_by_us': True}))
+		result = self.remove(tty=True, input='y\n', FAKE_KEY_STATE='is not enrolled')
+		self.assertEqual(result.returncode, 0, result.stdout)
+		self.assertEqual(self.sudo(result), [['mokutil', '--test-key', SHIM_KEY], ['rm', '-f', STATE]]) # Nothing left to remember, and nothing to offer
+		self.assertNotIn('Secure Boot key', result.stdout)
+		result = self.remove(FAKE_KEY_STATE='is already in the enrollment request')
+		self.assertEqual(self.sudo(result), [['-n', 'mokutil', '--test-key', SHIM_KEY]]) # Waiting to be enrolled is not gone
+
+	def test_install_and_key_forget_a_key_that_is_gone(self):
+		self.put_state(cert=SHIM_KEY, enrolled_by_us=True)
+		self.put_firmware()
+		self.put_configs()
+		result = self.drivers(FAKE_KEY_STATE='is not enrolled', FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: installed\nhid-xpadneo/v0.10.5, {KERNEL}, x86_64: installed')
+		self.assertEqual(result.returncode, 0, result.stdout)
+		self.assertIn(['sudo', '-n', 'mokutil', '--test-key', SHIM_KEY], result.calls)
+		self.assertEqual(self.saved_state(result), state('0.5.8', 'v0.10.5'))
+		self.put(DKMS_KEY)
+		result = self.key(secure_boot='yes', FAKE_KEY_STATE='is not enrolled')
+		self.assertEqual(result.returncode, 0, result.stdout)
+		self.assertEqual(self.saved_state(result), state('0.5.8', 'v0.10.5', cert=DKMS_KEY)) # The key it found now, not ACID TV's
+		result = self.drivers(FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: installed\nhid-xpadneo/v0.10.5, {KERNEL}, x86_64: installed')
+		self.assertFalse(any(c[-1] == STATE for c in result.calls)) # Still enrolled: still ACID TV's
+
+	def test_unreadable_state_file_stops_every_subcommand(self):
+		for text in ('{"xone": {"owned": tr', '[]', ''):
+			self.put(STATE, text)
+			for name, result in (('install', self.drivers()), ('key', self.key(secure_boot='yes', tty=True)), ('remove', self.remove(FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: installed'))):
+				self.assertEqual(result.returncode, 1, (name, text))
+				self.assertIn(f'cannot read the Xbox driver state file {STATE}, nothing was changed', result.stdout, (name, text))
+				self.assertEqual([c for c in result.calls if c[0] != 'rm'], [], (name, text)) # rm takes out the temp folder
+		self.put_state()
+		self.shell_fake('python3', 'exit 127')
+		result = self.remove(FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: installed')
+		self.assertEqual(result.returncode, 1)
+		self.assertIn('cannot read the Xbox driver state file', result.stdout)
+		self.assertFalse([c for c in result.calls if c[0] in ('sudo', 'dkms')]) # The fake python3 logs its script over several lines
 
 	def test_failed_key_delete_keeps_the_key_recorded(self):
 		self.put(STATE, json.dumps({'cert': SHIM_KEY, 'enrolled_by_us': True}))

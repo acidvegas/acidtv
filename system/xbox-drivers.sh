@@ -53,9 +53,9 @@ TMP=''         # Temp folder of the clones, removed on exit
 FAILED=''      # What did not install, comma separated
 KEY_CERT=''    # The signing key the key step found, empty until it ran
 KEY_IMPORTED=0 # 1 once mokutil --import asked for its enrollment in this run
-KEY_DROPPED='' # 1 once mokutil --delete asked for the removal of the key ACID TV enrolled
+KEY_GONE=''    # 1 once the key ACID TV enrolled was found no longer enrolled, nor waiting to be, so the state file forgets it
 REMOVED=''     # 1 once remove took something out
-CHANGED=''     # 1 once remove changed what the state file says
+CHANGED=''     # 1 once this run changed what the state file says
 
 usage() {
 	echo 'usage: xbox-drivers.sh install [--dry-run] [--virt NAME] [--secure-boot yes|no|unknown] [--distro "ID ID_LIKE"] [--free-mb N]' >&2
@@ -91,9 +91,10 @@ fi
 # State file: {"xone": {"owned": bool, "version": str, "firmware": bool}, "xpadneo": {"owned": bool, "version": str}, "cert": str, "enrolled_by_us": bool}
 # owned: ACID TV installed the driver, and only then touches or removes it. version: the version it last built. firmware: xone's dongle firmware is in place
 # cert counts only when it is one of KEYS, passed in ACIDTV_KEYS: anything else reads as no key, and enrolled_by_us needs a key
+# A state file that is there but cannot be read, is not JSON or is not an object exits 1: a missing file is the only one that reads as nothing owned
 # With the state file alone it prints "xone_owned xone_version xone_firmware xpadneo_owned xpadneo_version cert enrolled_by_us", - for no version or key
 # With those five values after it, it prints the new state file, or nothing when there is nothing to change
-# With the key's path and 1 when this run imported it after those, it also sets cert, and enrolled_by_us only for a key ACID TV imported. An empty path forgets the key
+# With the key's path and 1 when ACID TV enrolled that key after those, it also sets cert and enrolled_by_us. An empty path forgets the key
 STATE_PY='
 import json, os, re, sys
 
@@ -108,10 +109,14 @@ def driver(value, firmware):
 try:
 	with open(sys.argv[1]) as f:
 		old = json.load(f)
-except (OSError, ValueError):
+	if not isinstance(old, dict):
+		raise ValueError
+except FileNotFoundError:
 	old = None
+except (OSError, ValueError):
+	sys.exit(1)
 
-was  = old if isinstance(old, dict) else {}
+was  = old or {}
 cert = was.get("cert")
 cert = cert if isinstance(cert, str) and cert in os.environ["ACIDTV_KEYS"].split() else ""
 new  = {
@@ -129,20 +134,25 @@ else:
 	new["xpadneo"] = {"owned": xpadneo_owned == "1", "version": xpadneo_version}
 	key = len(sys.argv) == 9
 	if key:
-		cert, imported = sys.argv[7:]
-		new["enrolled_by_us"] = imported == "1" or (new["enrolled_by_us"] and new["cert"] == cert) # Only ever for the key ACID TV asked to enroll
+		cert, ours = sys.argv[7:]
 		new["cert"]           = cert
+		new["enrolled_by_us"] = ours == "1" and cert != ""
 	if new != old and (old is not None or new["xone"]["owned"] or new["xpadneo"]["owned"] or key):
 		print(json.dumps(new))
 '
 
 # prepare - make the temp folder, removed on exit, and read what the state file says about the drivers
+# A state file it cannot read stops the run before any change: read as nothing owned, it would orphan the drivers ACID TV installed
 prepare() {
 	TMP=$(mktemp -d) || return 1
 	trap 'rm -rf "$TMP"' EXIT
 	trap 'exit 1' INT TERM HUP
+	if ! loaded=$(state_py "$ROOT$STATE"); then
+		echo "  cannot read the Xbox driver state file $STATE, nothing was changed"
+		return 1
+	fi
 	read -r XONE_OWNED XONE_RECORDED XONE_FW XPADNEO_OWNED XPADNEO_RECORDED STATE_CERT STATE_OURS <<EOF
-$(state_py "$ROOT$STATE")
+$loaded
 EOF
 	[ "${XONE_OWNED:-}" = 1 ] || XONE_OWNED=0
 	[ "${XONE_FW:-}" = 1 ] || XONE_FW=0
@@ -158,11 +168,16 @@ state_py() {
 	ACIDTV_KEYS=$KEYS python3 -I -c "$STATE_PY" "$@"
 }
 
-# save_state - write the state file root-owned when it changed, with the key fields once the key step ran, without the key once remove asked to delete it
+# save_state - write the state file root-owned when it changed, with the key fields once the key step ran, without the key once it is gone
+# The key is ACID TV's when this run imported it, or when it is the one the state file already gave to ACID TV
 save_state() {
 	if [ -n "$KEY_CERT" ]; then
-		set -- "$KEY_CERT" "$KEY_IMPORTED"
-	elif [ -n "$KEY_DROPPED" ]; then
+		ours=0
+		if [ "$KEY_IMPORTED" = 1 ] || { [ "$STATE_OURS" = 1 ] && [ "$STATE_CERT" = "$KEY_CERT" ]; }; then
+			ours=1
+		fi
+		set -- "$KEY_CERT" "$ours"
+	elif [ -n "$KEY_GONE" ]; then
 		set -- '' 0
 	else
 		set --
@@ -282,6 +297,20 @@ secure_boot_key() {
 	fi
 }
 
+# key_gone - forget the key ACID TV enrolled once mokutil says it is not enrolled and not waiting to be, as after a mokutil --delete and a restart
+# While it is still enrolled, remove offers to delete it again. With no terminal, sudo must not ask for a password it cannot read
+key_gone() {
+	[ "$STATE_OURS" = 1 ] && [ -n "$STATE_CERT" ] || return 0
+	if [ -t 0 ]; then
+		answer=$(sudo mokutil --test-key "$STATE_CERT" 2>/dev/null)
+	else
+		answer=$(sudo -n mokutil --test-key "$STATE_CERT" 2>/dev/null)
+	fi
+	case "$answer" in
+		*'is not enrolled'*) KEY_GONE=1 STATE_OURS=0 STATE_CERT='' CHANGED=1 ;;
+	esac
+}
+
 # left_alone <name> <module> - say so when a driver ACID TV does not own is on the box, and touch nothing of it
 left_alone() {
 	if [ -n "$(listed "$2")" ] || source_copy "$2"; then
@@ -358,19 +387,25 @@ delete_key() {
 		fail 'the Secure Boot key'
 		return 0
 	fi
-	echo '  Restart to finish removing the Secure Boot key.'
-	KEY_DROPPED=1 STATE_OURS=0 CHANGED=1
+	echo '  Restart to finish removing the Secure Boot key.' # Still recorded as ACID TV's: the next run forgets it once it is gone, or offers it again
 }
 
 if [ "$COMMAND" = key ]; then
 	[ "$SECURE_BOOT" = yes ] || exit 0
 	prepare || exit 1
+	key_gone
 	secure_boot_key
-	exit
+	status=$?
+	if [ -n "$KEY_GONE" ] && [ -z "$KEY_CERT" ] && ! save_state; then # The key step did not save it
+		echo "  could not write $STATE"
+		status=1
+	fi
+	exit $status
 fi
 
 if [ "$COMMAND" = remove ]; then
 	prepare || exit 1
+	key_gone
 	[ "$XONE_OWNED" = 1 ] || [ "$XPADNEO_OWNED" = 1 ] || echo '  No Xbox drivers installed by ACID TV, nothing to remove'
 	if [ "$XONE_OWNED" = 1 ]; then
 		take_out xone xone "$XONE_VERSION" "$XONE_RECORDED"
@@ -434,6 +469,9 @@ if [ -n "$DRY_RUN" ]; then
 	exit 0
 fi
 
+prepare || exit 1 # Before the first change
+key_gone
+
 KERNEL=$(uname -r)
 
 if ! sudo apt-get install -y "linux-headers-$KERNEL"; then
@@ -454,8 +492,6 @@ if ! sudo apt-get install -y $PREREQS; then # PREREQS is split into package name
 	echo "  could not install the driver prerequisites ($PREREQS), skipping the Xbox drivers"
 	exit 1
 fi
-
-prepare || exit 1
 
 # installed_here <module> <version> - DKMS lists that version as installed for the running kernel
 installed_here() {
