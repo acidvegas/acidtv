@@ -1,0 +1,7 @@
+{
+	"uuid"          : "acidtv-tests@acidtv",
+	"name"          : "ACID TV tests",
+	"description"   : "Lets the nested-shell checks evaluate code in the throwaway shell, never installed on a TV box",
+	"shell-version" : ["46", "47", "48", "49", "50"],
+	"url"           : "https://github.com/acidvegas/acidtv"
+}
