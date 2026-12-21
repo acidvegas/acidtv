@@ -773,6 +773,8 @@ class SandboxedTestCase(unittest.TestCase):
 		'''Import acidtv.py as if it lived in tmp/acidtv, so it reads an empty .env there, never the repository's, with every path it writes moved into the temp folder'''
 
 		(self.tmp / 'acidtv/.env').touch()
+		(self.tmp / 'acidtv/system').mkdir(exist_ok=True)
+		shutil.copy(REPO / 'system/detect.py', self.tmp / 'acidtv/system/detect.py') # The server loads its record check from beside itself
 		server = self._import(REPO / 'acidtv.py', self.tmp / 'acidtv/acidtv.py')
 		self._patch(server, 'WEB', REPO / 'web') # The pages it serves, only read
 
