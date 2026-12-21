@@ -199,7 +199,16 @@ secure_boot_key() {
 		echo '  Secure Boot is on but no signing key was found, so the drivers will not load'
 		return 1
 	fi
-	answer=$(sudo mokutil --test-key "$cert" 2>/dev/null) # As root: MokListRT can be root-only, and unread it looks not enrolled
+	# As root: MokListRT can be root-only, and unread it looks not enrolled. With no terminal, sudo must not ask for a password it cannot read
+	if [ -t 0 ]; then
+		answer=$(sudo mokutil --test-key "$cert" 2>/dev/null)
+	else
+		answer=$(sudo -n mokutil --test-key "$cert" 2>/dev/null)
+		if [ -z "$answer" ]; then
+			echo '  Run ./install.sh --xbox-drivers again at a keyboard to enroll the Secure Boot key'
+			return 0
+		fi
+	fi
 	case "$answer" in
 		*'already in the enrollment request'*)
 			echo '  The Secure Boot key is waiting to be enrolled at the next restart.'

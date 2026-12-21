@@ -90,6 +90,8 @@ printf '%s\\n' "${FAKE_DKMS_STATUS:-}" | while IFS= read -r line; do
 	echo "$line"
 done'''
 SUDO_FAKE = '''
+[ -n "${FAKE_SUDO_FAIL:-}" ] && exit 1 # No cached credentials and no terminal to ask on
+[ "$1" = -n ] && shift
 last=
 for arg in "$@"; do before=$last; last=$arg; done
 case "$1" in
@@ -718,6 +720,22 @@ class XboxDriverTests(SandboxedTestCase):
 		self.assertIn('Run ./install.sh --xbox-drivers again at a keyboard to enroll the Secure Boot key', result.stdout)
 		self.assertNotIn(KEY_NOTES[0], result.stdout)
 		self.assertFalse(self.saved_state(result)['enrolled_by_us'])
+		self.assertIn(['sudo', '-n', 'mokutil', '--test-key', DKMS_KEY], result.calls) # Never asks for a sudo password it cannot read
+
+	def test_no_terminal_without_sudo_credentials_says_how(self):
+		self.put(DKMS_KEY)
+		result = self.key(secure_boot='yes', tty=False, FAKE_KEY_STATE='is not enrolled', FAKE_SUDO_FAIL='1')
+		self.assertEqual(result.returncode, 0, result.stdout)
+		self.assertIn('Run ./install.sh --xbox-drivers again at a keyboard to enroll the Secure Boot key', result.stdout)
+		self.assertNotIn('could not check', result.stdout)
+		self.assertEqual(self.sudo(result), [['-n', 'mokutil', '--test-key', DKMS_KEY]])
+
+	def test_terminal_with_failing_sudo_cannot_check(self):
+		self.put(DKMS_KEY)
+		result = self.key(secure_boot='yes', tty=True, FAKE_KEY_STATE='is not enrolled', FAKE_SUDO_FAIL='1')
+		self.assertEqual(result.returncode, 1)
+		self.assertIn('mokutil could not check the Secure Boot key', result.stdout)
+		self.assertEqual(self.sudo(result), [['mokutil', '--test-key', DKMS_KEY]]) # Plain sudo, which can ask on the terminal
 
 	def test_vm_note(self):
 		self.put('var/lib/dkms/mok.pub')
