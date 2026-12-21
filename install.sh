@@ -8,6 +8,8 @@ DIR=$(dirname "$(readlink -f "$0")")
 CORES="$HOME/.var/app/org.libretro.RetroArch/config/retroarch/cores"
 ROOT="${ACIDTV_ROOT:-}" # Prefix for the paths this only reads, tests point it at a made-up box. Writes never use it
 RECORD=/usr/local/lib/acidtv/platform.json # What was found on this box, read by the server
+STATE=/usr/local/lib/acidtv/xbox-drivers.json # Which Xbox drivers ACID TV installed, written by system/xbox-drivers.sh
+NOT_INSTALLED=''  # What did not install, one indented line each, listed at the end
 YES=''            # Answer yes to every question
 FORCE=''          # full or light, chosen instead of detected
 DRIVERS=''        # Install the Xbox controller drivers without asking
@@ -35,6 +37,9 @@ done
 if [ -n "$DUMP" ] && [ -z "$DETECT_ONLY" ]; then
 	usage
 fi
+if [ -n "$REMOVE_DRIVERS" ] && [ -n "$DRIVERS$DETECT_ONLY" ]; then
+	usage
+fi
 case "$DUMP" in ''|/*) ;; *) DUMP="$PWD/$DUMP" ;; esac # Relative to where it was run, before cd
 
 ask() {
@@ -56,9 +61,19 @@ fact() { # One value of the record found on this box, printed as plain text, nev
 	python3 -I system/detect.py get "$NEW_RECORD" "$1"
 }
 
+not_installed() { # Listed at the end under "Didn't install:", the run goes on
+	NOT_INSTALLED="$NOT_INSTALLED  $1
+"
+}
+
 if [ "$(id -u)" = 0 ]; then
 	echo 'Run this as the user that logs in on the TV, not as root. It asks for sudo when it needs it.'
 	exit 1
+fi
+
+if [ -n "$REMOVE_DRIVERS" ]; then # Only the removal: no detection, no summary, no other step
+	cd "$DIR"
+	exec sh system/xbox-drivers.sh remove
 fi
 
 if [ -z "$DETECT_ONLY" ] && [ "$DIR" != "$HOME/acidtv" ]; then
@@ -161,10 +176,9 @@ if ask 'Install RetroArch and its cores for the retro consoles?'; then
 	for core in nestopia snes9x mupen64plus_next gambatte mgba pcsx_rearmed ppsspp; do
 		[ -f "$CORES/${core}_libretro.so" ] && continue
 		echo "  downloading the $core core..."
-		if curl -fsSL "https://buildbot.libretro.com/nightly/linux/$(uname -m)/latest/${core}_libretro.so.zip" -o "$TEMP"; then
-			unzip -o -q "$TEMP" -d "$CORES"
-		else
+		if ! curl -fsSL "https://buildbot.libretro.com/nightly/linux/$(uname -m)/latest/${core}_libretro.so.zip" -o "$TEMP" || ! unzip -o -q "$TEMP" -d "$CORES"; then
 			echo "  could not download $core, get it later from RetroArch's Online Updater"
+			not_installed "RetroArch's $core core"
 		fi
 	done
 	rm -f "$TEMP"
@@ -279,5 +293,38 @@ if command -v ufw >/dev/null && sudo ufw status | grep -q 'Status: active'; then
 The firewall is on. To use the phone remote, allow its port: sudo ufw allow ${PHONE:-8081}/tcp"
 fi
 
+# The drivers step is heavy and optional: it defaults to no, and only --xbox-drivers runs it unattended. Its stdin stays the terminal, mokutil asks for its password there
+VIRT=$(fact virt)
+case "$(fact secure_boot)" in
+	true)  SECURE_BOOT=yes ;;
+	false) SECURE_BOOT=no ;;
+	*)     SECURE_BOOT=unknown ;;
+esac
+DRIVERS_RAN=''
+if [ -n "$YES" ] && [ -z "$DRIVERS" ]; then
+	echo '
+Xbox controller drivers: skipped, add --xbox-drivers to install them'
+else
+	echo "
+xone turns off the kernel's xpad driver, so Xbox 360 controllers then need xpad-noone (not installed).
+xone also turns off the mt76x2u USB Wi-Fi driver.
+The original Xbox One controller (model 1537) has no Bluetooth: use USB or the wireless dongle."
+	if [ -n "$DRIVERS" ] || ask_no 'Install drivers for Xbox One and One S controllers (USB, wireless dongle, Bluetooth)?'; then
+		DRIVERS_RAN=1
+		echo 'Installing the Xbox controller drivers (needs sudo)...'
+		if sh system/xbox-drivers.sh install --virt "$VIRT" --secure-boot "$SECURE_BOOT" --distro "$ID${ID_LIKE:+ $ID_LIKE}" --free-mb "$(fact disk_free_root_mb)"; then
+			echo "  Restart before using the Xbox controllers: the drivers load then, the kernel's xpad driver is not unloaded while the box runs"
+		else
+			not_installed 'Xbox controller drivers'
+		fi
+	fi
+fi
+if [ -z "$DRIVERS_RAN" ] && [ -f "$ROOT$STATE" ]; then # Installed by an earlier run: offer the Secure Boot key again until it is enrolled
+	sh system/xbox-drivers.sh key --virt "$VIRT" --secure-boot "$SECURE_BOOT" || not_installed 'the Secure Boot key for the Xbox drivers'
+fi
+
 echo "
 Done. Log out and back in (or restart) and ACID TV opens fullscreen, then walks you through a quick setup on the TV."
+if [ -n "$NOT_INSTALLED" ]; then
+	printf "\nDidn't install:\n%s" "$NOT_INSTALLED"
+fi

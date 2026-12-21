@@ -7,21 +7,42 @@ import unittest
 
 from pathlib import Path
 
-from sandbox import FIXTURES, SandboxedTestCase
+from sandbox import FIXTURES, LOG_CALL, SandboxedTestCase
 
 
 RECORD = '/usr/local/lib/acidtv/platform.json'
 EFIVAR = 'sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c' # The EFI global-variable GUID is the same on every box
 COPIED = ('install.sh', 'system', 'gnome', '.env.example', 'config.example.json')
 SYSTEM = ('sudo', 'apt-get', 'systemctl', 'flatpak', 'snap') # Commands that change the machine
+STATE  = '/usr/local/lib/acidtv/xbox-drivers.json'
+DRIVER = f'''#!/bin/sh
+{LOG_CALL}
+[ -t 0 ] && echo 'driver step: stdin is a terminal'
+[ -z "${{FAKE_DRIVERS_SAY:-}}" ] || echo "$FAKE_DRIVERS_SAY"
+exit "${{FAKE_DRIVERS_EXIT:-0}}"
+''' # Stands in for system/xbox-drivers.sh in every run, so no installer test reaches the real one
+
+
+def answers(go: bool | None, retroarch: bool | None, tv: bool | None, drivers: bool | None) -> str:
+	'''
+	Return the stdin lines that answer the installer's questions in the order it asks them, on a box with GNOME, which is asked the TV question
+
+	:param go: Go ahead?
+	:param retroarch: install RetroArch
+	:param tv: act like a TV
+	:param drivers: install the Xbox controller drivers
+	'''
+
+	return ''.join({True: 'y\n', False: 'n\n', None: '\n'}[answer] for answer in (go, retroarch, tv, drivers)) # None is a bare Enter
 
 
 class InstallerTests(SandboxedTestCase):
-	'''install.sh: its flags, detection first, the summary, the Pi rule and the record'''
+	'''install.sh: its flags, detection first, the summary, the Pi rule, the record, the driver step and what didn't install'''
 
 	def setUp(self):
 		super().setUp()
 		self.previous = None # Text of a record an earlier install left, see put_record()
+		self.state    = None # Text of the driver state file an earlier install left, see put_state()
 
 	def installer(self, *args: str, fixture: str = 'stick', input: str | None = None, tty: bool = False, without: tuple[str, ...] = (), folder: Path | None = None, **env: str):
 		'''
@@ -39,6 +60,7 @@ class InstallerTests(SandboxedTestCase):
 		'''
 
 		repo = self.copy_repo(*COPIED)
+		(repo / 'system/xbox-drivers.sh').write_text(DRIVER)
 
 		if folder is not None:
 			shutil.move(repo, folder)
@@ -50,6 +72,9 @@ class InstallerTests(SandboxedTestCase):
 		if self.previous is not None:
 			(root / RECORD.lstrip('/')).parent.mkdir(parents=True, exist_ok=True)
 			(root / RECORD.lstrip('/')).write_text(self.previous)
+		if self.state is not None:
+			(root / STATE.lstrip('/')).parent.mkdir(parents=True, exist_ok=True)
+			(root / STATE.lstrip('/')).write_text(self.state)
 
 		return self.run_script(repo / 'install.sh', *args, env={'ACIDTV_ROOT': str(root), **env}, input=input, tty=tty, without=(*without, *missing))
 
@@ -61,6 +86,21 @@ class InstallerTests(SandboxedTestCase):
 		'''
 
 		self.previous = json.dumps(self.record_for(name))
+
+	def put_state(self):
+		'''Leave the driver state file an earlier install with the drivers writes, for every later installer() run'''
+
+		self.state = json.dumps({'xone': {'owned': True, 'version': '0.5.8', 'firmware': True}, 'xpadneo': {'owned': True, 'version': 'v0.10.5'}, 'cert': '', 'enrolled_by_us': False})
+
+	@staticmethod
+	def driver_calls(result) -> list[list[str]]:
+		'''
+		Return the calls of system/xbox-drivers.sh in a run, each its name and arguments
+
+		:param result: ScriptResult of installer()
+		'''
+
+		return [call for call in result.calls if call[0] == 'xbox-drivers.sh']
 
 	def recorded(self, *args: str) -> tuple[str, str]:
 		'''
@@ -76,7 +116,7 @@ class InstallerTests(SandboxedTestCase):
 		return record['tier'], record['tier_source']
 
 	def test_unknown_or_conflicting_flags_print_usage(self):
-		for args in (['--nope'], ['--full', '--light'], ['--dump', 'x'], ['--detect-only', '--dump']):
+		for args in (['--nope'], ['--full', '--light'], ['--dump', 'x'], ['--detect-only', '--dump'], ['--remove-drivers', '--xbox-drivers'], ['--remove-drivers', '--detect-only']):
 			result = self.installer(*args)
 			self.assertEqual(result.returncode, 2, args)
 			self.assertIn('usage: install.sh', result.stderr.lower(), args)
@@ -201,6 +241,81 @@ class InstallerTests(SandboxedTestCase):
 		ubuntu = self.installer('--yes', fixture='optiplex').calls
 		self.assertIn(['sudo', 'snap', 'install', 'firefox'], ubuntu)
 		self.assertFalse(any('firefox-esr' in c for c in ubuntu))
+
+	def test_notes_come_before_the_question(self):
+		out = self.installer(input=answers(go=True, retroarch=False, tv=False, drivers=False), fixture='optiplex').stdout
+		for note in ('xpad-noone', 'mt76x2u', 'model 1537'):
+			self.assertLess(out.index(note), out.index('Install drivers for Xbox'))
+		self.assertLess(out.index('Installing the remote helper'), out.index('xpad-noone'))
+		self.assertLess(out.index('Install drivers for Xbox'), out.index('Done'))
+
+	def test_the_question_defaults_to_no(self):
+		result = self.installer(input=answers(go=True, retroarch=False, tv=False, drivers=None), fixture='optiplex')
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertIn('Install drivers for Xbox One and One S controllers (USB, wireless dongle, Bluetooth)? [y/N]', result.stdout)
+		self.assertEqual(self.driver_calls(result), [])
+
+	def test_saying_yes_installs_the_drivers_on_the_terminal_and_asks_for_a_restart(self):
+		result = self.installer(input=answers(go=True, retroarch=False, tv=False, drivers=True), fixture='optiplex', tty=True)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertEqual([call[:2] for call in self.driver_calls(result)], [['xbox-drivers.sh', 'install']])
+		self.assertIn('driver step: stdin is a terminal', result.stdout) # mokutil asks for its password there
+		self.assertIn('Restart', result.stdout[result.stdout.index('Install drivers for Xbox'):])
+		self.assertNotIn("Didn't install:", result.stdout)
+
+	def test_yes_never_installs_drivers(self):
+		result = self.installer('--yes')
+		self.assertEqual(self.driver_calls(result), [])
+		self.assertIn('Xbox controller drivers: skipped, add --xbox-drivers to install them', result.stdout)
+		self.assertNotIn('Install drivers for Xbox', result.stdout) # --yes does not answer the question
+
+	def test_xbox_drivers_flag_installs_unattended_with_the_facts(self):
+		result = self.installer('--yes', '--xbox-drivers', fixture='optiplex')
+		self.assertNotIn('Install drivers for Xbox', result.stdout)
+		call = self.driver_calls(result)[0]
+		self.assertEqual(call[:2], ['xbox-drivers.sh', 'install'])
+		for pair in (['--virt', 'none'], ['--secure-boot', 'yes'], ['--distro', 'ubuntu debian']):
+			self.assertIn(pair, [call[i:i + 2] for i in range(len(call))])
+		self.assertIn('--free-mb', call)
+		self.assertRegex(call[call.index('--free-mb') + 1], r'^[0-9]+$')
+
+	def test_driver_failure_never_stops_the_install(self):
+		out = self.installer('--yes', '--xbox-drivers', FAKE_DRIVERS_EXIT='1')
+		self.assertEqual(out.returncode, 0)
+		self.assertGreater(out.stdout.index("Didn't install:"), out.stdout.index('Done'))
+		self.assertIn('Xbox controller drivers', out.stdout[out.stdout.index("Didn't install:"):])
+		self.assertNotIn('Restart', out.stdout[out.stdout.index('xpad-noone'):out.stdout.index('Done')])
+
+	def test_a_driver_left_alone_is_not_a_failure(self):
+		result = self.installer('--yes', '--xbox-drivers', FAKE_DRIVERS_SAY='  xpadneo is already installed, not by ACID TV, leaving it alone')
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertIn('leaving it alone', result.stdout)
+		self.assertNotIn("Didn't install:", result.stdout)
+
+	def test_failed_core_downloads_are_listed_at_the_end(self):
+		self.shell_fake('curl', 'exit 22')
+		result = self.installer('--yes')
+		self.assertEqual(result.returncode, 0, result.stderr)
+		listed = result.stdout[result.stdout.index("Didn't install:"):]
+		for core in ('nestopia', 'ppsspp'):
+			self.assertIn(core, listed)
+
+	def test_rerun_offers_the_key_when_drivers_are_installed(self):
+		self.put_state()
+		self.assertEqual(self.driver_calls(self.installer('--yes'))[0][:2], ['xbox-drivers.sh', 'key'])
+		key = self.driver_calls(self.installer('--yes', fixture='optiplex'))[0]
+		self.assertEqual(key, ['xbox-drivers.sh', 'key', '--virt', 'none', '--secure-boot', 'yes'])
+		self.assertEqual([call[1] for call in self.driver_calls(self.installer('--yes', '--xbox-drivers'))], ['install']) # The install offers the key itself
+		failed = self.installer('--yes', FAKE_DRIVERS_EXIT='1')
+		self.assertEqual(failed.returncode, 0, failed.stderr)
+		self.assertIn('Secure Boot key', failed.stdout[failed.stdout.index("Didn't install:"):])
+
+	def test_remove_drivers_runs_only_the_removal(self):
+		result = self.installer('--remove-drivers')
+		self.assertEqual([c[:2] for c in result.calls], [['xbox-drivers.sh', 'remove']])
+		self.assertNotIn('Steps that need sudo', result.stdout)
+		self.assertNotIn('This box:', result.stdout)
+		self.assertEqual(self.installer('--remove-drivers', FAKE_DRIVERS_EXIT='3').returncode, 3)
 
 
 if __name__ == '__main__':
