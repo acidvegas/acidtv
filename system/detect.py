@@ -1,9 +1,12 @@
 # acidtv - Developed by acidvegas in Python (https://github.com/acidvegas/acidtv)
 # system/detect.py - detects the box and builds the platform record, with no serial numbers or addresses kept
 
+import argparse
+import json
 import os
 import re
 import subprocess
+import sys
 
 from pathlib import Path
 from typing  import Callable
@@ -407,3 +410,210 @@ def check_record(record: object) -> dict:
 			refuse('a wifi entry is not {bus, vendor, device}')
 
 	return record
+
+
+def _dump_commands(run: Callable[[list[str]], str]) -> dict:
+	'''
+	Return what each of COMMANDS prints, without lines that hold an identifier and with df's device name made up
+
+	:param run: runs a command and returns what it printed
+	'''
+
+	commands = {}
+
+	for argv in COMMANDS:
+		lines = []
+
+		for line in (run(list(argv)) or '').splitlines()[:20]:
+			fields = line.split()
+			if argv[0] == 'df' and len(fields) >= 6 and not line.startswith('Filesystem'):
+				line = ' '.join(['/dev/sda1', *fields[-5:]])
+			if not any(pattern.search(line) for pattern in IDENTIFIERS):
+				lines.append(clean(line, 200))
+
+		commands[' '.join(argv)] = ''.join(line + '\n' for line in lines)
+
+	return commands
+
+
+def dump(root: Path = Path('/'), run: Callable[[list[str]], str] = run_quiet) -> dict:
+	'''
+	Return a test fixture of the box: only the lines detect() reads, interfaces and adapters renamed, no identifiers
+
+	:param root: the box's /
+	:param run: runs a command and returns what it printed
+	'''
+
+	root  = Path(root)
+	files = {}
+	dirs  = []
+	links = {}
+
+	if meminfo := re.search(r'^MemTotal:\s*([0-9]{1,15}) kB', (_read(root, 'proc/meminfo') or b'').decode('ascii', 'replace'), re.M):
+		files['proc/meminfo'] = f'MemTotal:        {meminfo.group(1)} kB\n'
+
+	if (cpu := re.search(r'^model name\s*:(.*)$', (_read(root, 'proc/cpuinfo') or b'').decode('utf-8', 'replace'), re.M)) and (model := _text(cpu.group(1))):
+		files['proc/cpuinfo'] = f'model name\t: {model}\n'
+
+	release = _os_release(_read(root, 'etc/os-release'))
+	lines   = [f'{key}="' + release[field].replace('\\', '\\\\').replace('"', '\\"') + '"\n' for key, field in OS_RELEASE.items() if release[field]]
+
+	if lines:
+		files['etc/os-release'] = ''.join(lines)
+
+	if (pi := _read(root, 'proc/device-tree/model')) is not None:
+		text                            = _text(pi)
+		files['proc/device-tree/model'] = 'hex:' + text.encode().hex() if text.startswith('hex:') else text
+
+	if _list(root, 'sys/firmware/efi') is not None:
+		dirs.append('sys/firmware/efi')
+		if (bits := _number((_read(root, 'sys/firmware/efi/fw_platform_size') or b'').decode('ascii', 'replace'))) in (32, 64):
+			files['sys/firmware/efi/fw_platform_size'] = f'{bits}\n'
+		if (variable := _read(root, EFIVAR)) is not None and len(variable) >= 5:
+			files[EFIVAR] = 'hex:' + variable[:5].hex()
+
+	number = 0
+
+	for name in _list(root, 'sys/class/net') or []:
+		if _list(root, f'sys/class/net/{name}/wireless') is None:
+			continue
+		dirs.append(f'sys/class/net/wlan{number}/wireless')
+		for line in (_read(root, f'sys/class/net/{name}/device/uevent') or b'').decode('utf-8', 'replace').splitlines():
+			if _chip(line.encode()):
+				files[f'sys/class/net/wlan{number}/device/uevent'] = line.strip() + '\n'
+				break
+		number += 1
+
+	number           = 0
+	vendor, products = CEC_USB
+
+	if _list(root, 'sys/bus/usb/devices') is not None:
+		dirs.append('sys/bus/usb/devices')
+
+	for name in _list(root, 'sys/bus/usb/devices') or []:
+		found = [(_read(root, f'sys/bus/usb/devices/{name}/{key}') or b'').decode('ascii', 'replace').strip().lower() for key in ('idVendor', 'idProduct')]
+		if found[0] == vendor and found[1] in products:
+			files[f'sys/bus/usb/devices/usb{number}/idVendor']  = found[0] + '\n'
+			files[f'sys/bus/usb/devices/usb{number}/idProduct'] = found[1] + '\n'
+			number += 1
+
+	if (devices := _list(root, 'dev')) is not None:
+		dirs.append('dev')
+		for name in devices:
+			if re.fullmatch(r'cec[0-9]{1,3}', name):
+				files[f'dev/{name}'] = ''
+
+	if dm := _name(os.path.basename(_link(root, DM_LINK) or '').removesuffix('.service'), DM_NAME):
+		links[DM_LINK] = f'/usr/lib/systemd/system/{dm}.service'
+
+	return {'files': files, 'dirs': sorted(dirs), 'links': links, 'commands': _dump_commands(run)}
+
+
+def summary(record: dict) -> list[str]:
+	'''
+	Return the lines that tell what was found and which tier was picked
+
+	:param record: a checked platform record
+	'''
+
+	cpu   = record['cpu_model'] or record['pi_model'] or record['arch']
+	gnome = f'GNOME {record["gnome_version"]}' if record['gnome_version'] is not None else 'no GNOME'
+	virt  = f', {record["virt"]} VM' if record['virt'] not in ('none', 'unknown') else ''
+	lines = [f'{cpu}, {record["mem_total_kb"] / 1048576:.1f} GB, {record["distro_name"]}, {gnome}{virt} → {record["tier"]} tier']
+
+	if record['tier_source'] == 'forced':
+		lines.append(f'chosen with --{record["tier"]}')
+	elif record['tier_source'] == 'kept':
+		lines.append('kept from the last install; --full or --light changes it')
+
+	return lines
+
+
+def _load(path: str) -> dict:
+	'''
+	Return the checked record in a file, raise ValueError if it cannot be read or fails check_record()
+
+	:param path: record file
+	'''
+
+	try:
+		with open(path, encoding='utf-8') as handle:
+			return check_record(json.load(handle))
+	except OSError as error:
+		raise ValueError(f'{path}: {error.strerror}') from None
+
+
+def _plain(value: object) -> str:
+	'''
+	Return a record value as get prints it
+
+	:param value: a value of the record
+	'''
+
+	if value is None:
+		return ''
+	if isinstance(value, bool):
+		return 'true' if value else 'false'
+	if isinstance(value, list):
+		return json.dumps(value, sort_keys=True)
+
+	return str(value)
+
+
+def main(argv: list[str]) -> int:
+	'''
+	Run the command line and return the exit code: 0 done, 2 for a wrong argument, key or record file, 1 if a file cannot be written
+
+	:param argv: arguments after the program name
+	'''
+
+	parser = argparse.ArgumentParser(prog='detect.py', description='Detect the box and print its platform record')
+	modes  = parser.add_subparsers(dest='mode', required=True)
+
+	record_parser = modes.add_parser('record', help='print the record as JSON')
+	record_parser.add_argument('--root', default='/', help="the box's /")
+	record_parser.add_argument('--force', choices=list(BACKENDS), help='choose the tier')
+	record_parser.add_argument('--previous', help='the record an earlier run wrote')
+	get_parser = modes.add_parser('get', help='print one value of a record file')
+	get_parser.add_argument('file')
+	get_parser.add_argument('key')
+	summary_parser = modes.add_parser('summary', help='print what a record file says')
+	summary_parser.add_argument('file')
+	dump_parser = modes.add_parser('dump', help='write an anonymised test fixture of this box')
+	dump_parser.add_argument('--root', default='/', help="the box's /")
+	dump_parser.add_argument('out')
+
+	try:
+		args = parser.parse_args(argv)
+	except SystemExit as stop:
+		return stop.code if isinstance(stop.code, int) else 2
+
+	try:
+		if args.mode == 'record':
+			try:
+				previous = _load(args.previous) if args.previous else None
+			except ValueError:
+				previous = None
+			print(json.dumps(build_record(detect(Path(args.root)), args.force, previous), indent='\t', sort_keys=True))
+		elif args.mode == 'get':
+			record = _load(args.file)
+			if args.key not in record:
+				raise ValueError(f'no such key: {args.key}')
+			print(_plain(record[args.key]))
+		elif args.mode == 'summary':
+			print('\n'.join(summary(_load(args.file))))
+		else:
+			with open(args.out, 'w', encoding='utf-8') as handle:
+				handle.write(json.dumps(dump(Path(args.root)), indent='\t', sort_keys=True) + '\n')
+	except ValueError as error: # json.JSONDecodeError is one
+		print(f'detect.py: {error}', file=sys.stderr)
+		return 2
+	except OSError as error:
+		print(f'detect.py: {error.filename}: {error.strerror}', file=sys.stderr)
+		return 1
+
+	return 0
+
+
+if __name__ == '__main__':
+	sys.exit(main(sys.argv[1:]))

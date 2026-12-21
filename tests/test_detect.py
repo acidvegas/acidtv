@@ -13,11 +13,14 @@ import unittest
 from pathlib  import Path
 from unittest import mock
 
+import sandbox
+
 from sandbox import FIXTURES, SandboxedTestCase
 
 EXPECTED = {'stick': ('light', 'minimal', 1), 'stick-gen1': ('light', 'minimal', 1), 'optiplex': ('full', 'auto', 4), 'optiplex-netinst': ('light', 'auto', 4), 'core-m': ('full', 'reduced', 2), 'gnome-small': ('light', 'auto', 1), 'vm-demo': ('full', 'auto', 2), 'pi3': ('light', 'auto', 1)}
 EFIVAR   = 'sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c'
 TOUCHING = ((builtins, 'open'), (io, 'open'), (os, 'open'), (os, 'scandir'), (os, 'listdir'), (os, 'readlink'), (os, 'stat'), (os, 'lstat'), (os, 'access'), (glob, 'glob'), (glob, 'iglob')) # Every call detect.py could reach the filesystem with
+DUMP_ALLOWED = {'proc/meminfo', 'proc/cpuinfo', 'etc/os-release', 'proc/device-tree/model', 'sys/firmware/efi/fw_platform_size', EFIVAR, *(f'sys/class/net/wlan{n}/device/uevent' for n in range(8)), *(f'sys/bus/usb/devices/usb{n}/{key}' for n in range(8) for key in ('idVendor', 'idProduct')), *(f'dev/cec{n}' for n in range(8))} # Every file a fixture dump may hold
 NO_FOLLOW = ('readlink', 'lstat') # Calls that look at a link itself, not where it points
 
 
@@ -36,6 +39,42 @@ class DetectTests(SandboxedTestCase):
 		'''
 
 		return self.detect.detect(*self.fixture_root(name))
+
+	def cli(self, *args: str):
+		'''
+		Run system/detect.py as the installer does and return the ScriptResult
+
+		:param args: its arguments
+		'''
+
+		return self.run_script('system/detect.py', *map(str, args), interpreter='python3')
+
+	def write_record(self, name: str, **override) -> Path:
+		'''
+		Write the record of a fixture into the temp folder and return its path
+
+		:param name: fixture name
+		:param override: record fields to replace
+		'''
+
+		path = self.tmp / f'{name}-record.json'
+		path.write_text(json.dumps(self.record_for(name, **override)))
+
+		return path
+
+	def record_from_fixture(self, fixture: dict) -> dict:
+		'''
+		Return the record detect() builds when the box is a dumped fixture
+
+		:param fixture: what dump() returned
+		'''
+
+		folder = self.tmp / 'dumped'
+		folder.mkdir(exist_ok=True)
+		(folder / 'dumped.json').write_text(json.dumps(fixture))
+
+		with mock.patch.object(sandbox, 'FIXTURES', folder):
+			return self.record_for('dumped')
 
 	def pick(self, facts: dict, force: str | None = None, previous: dict | None = None) -> tuple[str, str]:
 		'''
@@ -210,6 +249,115 @@ class DetectTests(SandboxedTestCase):
 			self.assertIsNone(self.detect.build_record(self.detect.detect(root, run))['display_manager'], name)
 		virt = self.detect.build_record(self.detect.detect(root, lambda argv: 'wlx52540012abcd\n' if argv[0] == 'systemd-detect-virt' else run(argv)))['virt']
 		self.assertEqual(virt, 'unknown')
+
+	def test_summary_line(self):
+		self.assertEqual(self.detect.summary(self.record_for('stick'))[0], 'Intel(R) Atom(TM) x5-Z8300 CPU @ 1.44GHz, 1.9 GB, Debian GNU/Linux 13 (trixie), no GNOME \u2192 light tier')
+		self.assertTrue(self.detect.summary(self.record_for('vm-demo'))[0].endswith('GNOME 50, kvm VM \u2192 full tier'))
+		self.assertTrue(self.detect.summary(self.record_for('optiplex'))[0].endswith('GNOME 50 \u2192 full tier'))
+
+	def test_summary_names_the_cpu_pi_or_arch(self):
+		record = self.record_for('pi3')
+		self.assertTrue(self.detect.summary(record)[0].startswith('Raspberry Pi 3 Model B Rev 1.2, 0.9 GB, '))
+		self.assertTrue(self.detect.summary({**record, 'pi_model': None})[0].startswith('aarch64, '))
+		self.assertTrue(self.detect.summary({**record, 'cpu_model': 'Some CPU'})[0].startswith('Some CPU, '))
+		self.assertNotIn(' VM', self.detect.summary({**self.record_for('stick'), 'virt': 'unknown'})[0])
+		self.assertNotIn(' VM', self.detect.summary(self.record_for('stick'))[0])
+
+	def test_summary_notes_a_forced_or_kept_tier(self):
+		record = self.record_for('stick')
+		self.assertEqual(len(self.detect.summary(record)), 1)
+		self.assertEqual(self.detect.summary({**record, 'tier_source': 'forced'})[1:], ['chosen with --light'])
+		self.assertEqual(self.detect.summary({**self.record_for('optiplex'), 'tier_source': 'forced'})[1:], ['chosen with --full'])
+		self.assertEqual(self.detect.summary({**record, 'tier_source': 'kept'})[1:], ['kept from the last install; --full or --light changes it'])
+
+	def test_record_cli_matches_the_function(self):
+		root, _ = self.fixture_root('stick')
+		out     = self.cli('record', '--root', root).stdout
+		self.assertEqual(json.loads(out), self.record_for('stick'))
+		self.assertEqual(out, json.dumps(json.loads(out), indent='\t', sort_keys=True) + '\n')
+
+	def test_record_cli_forces_and_keeps_a_tier(self):
+		root, _  = self.fixture_root('stick')
+		previous = self.write_record('optiplex')
+		forced   = json.loads(self.cli('record', '--root', root, '--force', 'full').stdout)
+		self.assertEqual((forced['tier'], forced['tier_source']), ('full', 'forced'))
+		kept = json.loads(self.cli('record', '--root', root, '--previous', previous).stdout)
+		self.assertEqual((kept['tier'], kept['tier_source']), ('full', 'kept'))
+		bad = self.tmp / 'bad.json'
+		bad.write_text('{not json')
+		for path in (bad, self.tmp / 'missing.json'):
+			self.assertEqual(json.loads(self.cli('record', '--root', root, '--previous', path).stdout)['tier_source'], 'detected')
+		self.assertEqual(self.cli('record', '--root', root, '--force', 'medium').returncode, 2)
+
+	def test_get_prints_plain_values(self):
+		path = self.write_record('stick')
+		for key, out in (('tier', 'light\n'), ('efi', 'true\n'), ('cec', 'false\n'), ('gnome_version', '\n'), ('mem_total_kb', '1943000\n'), ('wifi', '[{"bus": "pci", "device": "095a", "vendor": "8086"}]\n')):
+			self.assertEqual(self.cli('get', path, key).stdout, out, key)
+		self.assertEqual(self.cli('get', path, 'nope').returncode, 2)
+		self.assertEqual(self.cli('get', self.tmp / 'missing.json', 'tier').returncode, 2)
+		path.write_text(json.dumps({**self.record_for('stick'), 'tier': 'medium'}))
+		self.assertEqual(self.cli('get', path, 'tier').returncode, 2)
+		path.write_text('[')
+		self.assertEqual(self.cli('get', path, 'tier').returncode, 2)
+
+	def test_summary_cli_prints_the_lines(self):
+		path = self.write_record('stick', tier_source='forced')
+		self.assertEqual(self.cli('summary', path).stdout.splitlines(), self.detect.summary(self.record_for('stick', tier_source='forced')))
+		self.assertEqual(self.cli('summary', self.tmp / 'missing.json').returncode, 2)
+
+	def test_dump_cli_writes_a_fixture(self):
+		root, _ = self.fixture_root('stick')
+		out     = self.tmp / 'box.json'
+		self.assertEqual(self.cli('dump', '--root', root, out).returncode, 0)
+		self.assertEqual(set(json.loads(out.read_text())), {'files', 'dirs', 'links', 'commands'})
+		self.assertEqual(self.cli('dump').returncode, 2)
+
+	def test_dump_round_trips_to_the_same_record(self):
+		for name in [*EXPECTED, 'identifiers']:
+			fixture = self.detect.dump(*self.fixture_root(name))
+			self.assertEqual(self.record_from_fixture(fixture), self.record_for(name), name)
+
+	def test_dump_copies_only_allowed_lines(self):
+		fixture = self.detect.dump(*self.fixture_root('identifiers'))
+		self.assertNoIdentifiers(json.dumps(fixture).replace(EFIVAR, 'efivar')) # The EFI global-variable GUID in the SecureBoot file name is the same on every box
+		self.assertLessEqual(set(fixture['files']), DUMP_ALLOWED)
+		self.assertEqual(fixture['files']['proc/cpuinfo'].count('\n'), 1)
+		self.assertEqual(fixture['files']['proc/meminfo'], 'MemTotal:        1943000 kB\n')
+		self.assertNotIn('Serial', json.dumps(self.detect.dump(*self.fixture_root('pi3'))))
+		self.assertEqual([p for p in fixture['dirs'] if '/net/' in p], ['sys/class/net/wlan0/wireless'])
+		self.assertEqual(set(fixture['commands']), {' '.join(argv) for argv in self.detect.COMMANDS})
+
+	def test_dump_renames_interfaces_and_adapters(self):
+		root, run = self.fixture_root('stick')
+		(root / 'dev/cec0').touch()
+		(root / 'dev/cec12x').touch()
+		(root / 'dev/sda').touch()
+		for number, product in ((7, '1001'), (3, '1003'), (5, '1002')):
+			adapter = root / f'sys/bus/usb/devices/1-{number}'
+			adapter.mkdir()
+			(adapter / 'idVendor').write_text('2548\n')
+			(adapter / 'idProduct').write_text(product + '\n')
+			(adapter / 'serial').write_text('0123456789abcdef\n')
+		second = root / 'sys/class/net/wlp9s0'
+		(second / 'wireless').mkdir(parents=True)
+		(second / 'device').mkdir()
+		(second / 'device/uevent').write_text('DRIVER=ath9k\nPCI_ID=168C:0032\n')
+		fixture = self.detect.dump(root, run)
+		self.assertEqual(sorted(fixture['files']), sorted(['proc/meminfo', 'proc/cpuinfo', 'etc/os-release', 'sys/firmware/efi/fw_platform_size', EFIVAR, 'sys/class/net/wlan0/device/uevent', 'sys/class/net/wlan1/device/uevent', 'sys/bus/usb/devices/usb0/idVendor', 'sys/bus/usb/devices/usb0/idProduct', 'sys/bus/usb/devices/usb1/idVendor', 'sys/bus/usb/devices/usb1/idProduct', 'dev/cec0']))
+		self.assertLessEqual(set(fixture['files']), DUMP_ALLOWED)
+		self.assertEqual(self.record_from_fixture(fixture), self.detect.build_record(self.detect.detect(root, run)))
+
+	def test_dump_keeps_the_display_manager_link_by_name_only(self):
+		fixture = self.detect.dump(*self.fixture_root('optiplex'))
+		self.assertEqual(fixture['links'], {'etc/systemd/system/display-manager.service': '/usr/lib/systemd/system/gdm3.service'})
+		self.assertEqual(self.detect.dump(*self.fixture_root('stick'))['links'], {})
+
+	def test_dump_anonymises_what_the_commands_print(self):
+		root, run = self.fixture_root('stick')
+		odd       = {'df -Pm /': 'Filesystem 1048576-blocks Used Available Capacity Mounted on\n/dev/disk/by-uuid/123e4567-e89b-12d3-a456-426614174000 40000 20000 20000 50% /\n', 'uname -m': 'x86_64\nserial: 1234\n'}
+		fixture   = self.detect.dump(root, lambda argv: odd.get(' '.join(argv), run(argv)))
+		self.assertNoIdentifiers(json.dumps(fixture).replace(EFIVAR, 'efivar')) # The EFI global-variable GUID in the SecureBoot file name is the same on every box
+		self.assertEqual(self.record_from_fixture(fixture), self.record_for('stick'))
 
 	def test_hostile_text_is_kept_as_short_plain_text(self):
 		name = self.record_for('identifiers')['distro_name']
