@@ -132,7 +132,12 @@ command -v gnome-shell >/dev/null && echo '  turn on automatic login in GDM, onl
 echo '  install the remote helper'
 echo "  record this box in $RECORD"
 command -v ufw >/dev/null && echo '  check whether the firewall is on'
-echo '  install the Xbox controller drivers, only if you say yes'
+if [ -n "$DRIVERS" ]; then
+	echo '  install the Xbox controller drivers, without asking'
+else
+	echo '  install the Xbox controller drivers, only if you say yes'
+fi
+[ -f "$ROOT$STATE" ] && echo '  check the Secure Boot key for the Xbox drivers, and offer it to MOK Manager if it is not enrolled'
 
 if [ -n "$(fact pi_model)" ]; then
 	echo 'Raspberry Pi is untested until its own release'

@@ -162,6 +162,28 @@ class InstallerTests(SandboxedTestCase):
 		for step in ('packages', 'uBlock Origin', 'remote helper', 'record this box', 'Xbox controller drivers'):
 			self.assertIn(step, out[:out.index('@@SUDO@@')])
 
+	def summary(self, *args: str) -> str:
+		'''
+		Run the installer and return its list of steps that need sudo
+
+		:param args: its arguments
+		'''
+
+		out = self.installer(*args).stdout
+
+		return out[out.index('Steps that need sudo'):out.index('@@SUDO@@')]
+
+	def test_summary_says_the_drivers_install_without_asking_under_xbox_drivers(self):
+		self.assertIn('install the Xbox controller drivers, only if you say yes', self.summary('--yes'))
+		summary = self.summary('--yes', '--xbox-drivers')
+		self.assertIn('install the Xbox controller drivers, without asking', summary)
+		self.assertNotIn('only if you say yes', summary)
+
+	def test_summary_lists_the_secure_boot_key_step_on_a_rerun(self):
+		self.assertNotIn('Secure Boot key', self.summary('--yes'))
+		self.put_state()
+		self.assertIn('check the Secure Boot key for the Xbox drivers', self.summary('--yes'))
+
 	def test_automatic_login_is_listed_only_with_gnome(self):
 		self.assertIn('automatic login', self.installer('--yes', fixture='optiplex').stdout)
 		self.assertNotIn('automatic login', self.installer('--yes', fixture='stick').stdout)
