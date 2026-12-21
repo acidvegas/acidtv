@@ -588,6 +588,16 @@ class VMHarnessTests(SandboxedTestCase):
 		self.assertEqual(len(installs), 4, 'install, rerun, drivers-install, drivers-remove')
 		self.assertEqual(['--drivers' in script for script in installs], [False, False, True, False])
 
+	def test_vm_reads_dkms_status_through_sudo(self):
+		# The VM's user has no /usr/sbin on its PATH: a bare dkms is not found and its empty output proves nothing
+		self.vm('--scratch', str(self.scratch), '--drivers')
+		scripts = [script for script in self.remote_scripts() if 'dkms' in script]
+
+		self.assertEqual([script.split('\n', 1)[0] for script in scripts], ['# acidtv-vm step: drivers-dry', '# acidtv-vm step: drivers-install', '# acidtv-vm step: drivers-remove'])
+		for script in scripts:
+			self.assertRegex(script, r'\$\(sudo dkms status')
+			self.assertNotRegex(script, r'\$\(dkms ')
+
 	def test_vm_with_uefi_uses_a_copy_of_the_firmware_variables(self):
 		firmware = self.tmp / 'ovmf'
 		firmware.mkdir()

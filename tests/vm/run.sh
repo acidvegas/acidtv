@@ -424,7 +424,7 @@ printf '%s\n' \"\$out\"
 for commit in $XONE_COMMIT $XPADNEO_COMMIT; do
 	case \"\$out\" in *\"\$commit\"*) ;; *) echo \"the dry run does not name commit \$commit\"; exit 1 ;; esac
 done
-modules=\$(dkms status 2> /dev/null)
+modules=\$(sudo dkms status 2> /dev/null)
 [ -z \"\$modules\" ] || { printf '%s\n' \"\$modules\"; echo 'dkms status is not empty after a dry run'; exit 1; }"
 
 	if [ -n "$DRIVERS" ]; then
