@@ -6,8 +6,36 @@ set -e
 
 DIR=$(dirname "$(readlink -f "$0")")
 CORES="$HOME/.var/app/org.libretro.RetroArch/config/retroarch/cores"
-YES=''
-[ "$1" = '--yes' ] && YES=1 # Answer yes to every question
+ROOT="${ACIDTV_ROOT:-}" # Prefix for the paths this only reads, tests point it at a made-up box. Writes never use it
+RECORD=/usr/local/lib/acidtv/platform.json # What was found on this box, read by the server
+YES=''            # Answer yes to every question
+FORCE=''          # full or light, chosen instead of detected
+DRIVERS=''        # Install the Xbox controller drivers without asking
+DETECT_ONLY=''    # Only print what was found
+DUMP=''           # With --detect-only, write an anonymised test fixture of this box here
+REMOVE_DRIVERS='' # Remove the Xbox controller drivers
+
+usage() {
+	echo 'usage: install.sh [--yes] [--full | --light] [--xbox-drivers] [--detect-only [--dump FILE]] [--remove-drivers]' >&2
+	exit 2
+}
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--yes)            YES=1 ;;
+		--full|--light)   [ -n "$FORCE" ] && [ "$FORCE" != "${1#--}" ] && usage; FORCE=${1#--} ;;
+		--xbox-drivers)   DRIVERS=1 ;;
+		--detect-only)    DETECT_ONLY=1 ;;
+		--dump)           [ $# -ge 2 ] || usage; DUMP=$2; shift ;;
+		--remove-drivers) REMOVE_DRIVERS=1 ;;
+		*)                usage ;;
+	esac
+	shift
+done
+if [ -n "$DUMP" ] && [ -z "$DETECT_ONLY" ]; then
+	usage
+fi
+case "$DUMP" in ''|/*) ;; *) DUMP="$PWD/$DUMP" ;; esac # Relative to where it was run, before cd
 
 ask() {
 	[ -n "$YES" ] && return 0
@@ -16,18 +44,88 @@ ask() {
 	case "$answer" in [nN]*) return 1 ;; esac
 }
 
+ask_no() {
+	[ -n "$YES" ] && return 1
+	printf '\n%s [y/N] ' "$1"
+	read -r answer || answer=''
+	case "$answer" in [yY]*) return 0 ;; esac
+	return 1
+}
+
+fact() { # One value of the record found on this box, printed as plain text, never run
+	python3 -I system/detect.py get "$NEW_RECORD" "$1"
+}
+
 if [ "$(id -u)" = 0 ]; then
 	echo 'Run this as the user that logs in on the TV, not as root. It asks for sudo when it needs it.'
 	exit 1
 fi
 
-if [ "$DIR" != "$HOME/acidtv" ]; then
+if [ -z "$DETECT_ONLY" ] && [ "$DIR" != "$HOME/acidtv" ]; then
 	echo "Clone the repo to $HOME/acidtv first, the service and autostart files expect it there"
 	exit 1
 fi
 
+if ! command -v python3 >/dev/null; then
+	echo 'python3 is needed to look at this box, installing it (needs sudo)...'
+	sudo apt-get install -y python3
+	if ! command -v python3 >/dev/null; then
+		echo 'python3 is still missing, install it and run this again'
+		exit 1
+	fi
+fi
+
 cd "$DIR"
-. /etc/os-release
+
+NEW_RECORD=$(mktemp)
+trap 'rm -f "$NEW_RECORD"' EXIT
+if ! python3 -I system/detect.py record --root "${ROOT:-/}" ${FORCE:+--force "$FORCE"} --previous "$ROOT$RECORD" > "$NEW_RECORD"; then
+	echo 'Could not look at this box, see the error above'
+	exit 1
+fi
+ID=$(fact distro_id)
+ID_LIKE=$(fact distro_like)
+NAME=$(fact distro_name)
+SUMMARY=$(python3 -I system/detect.py summary "$NEW_RECORD")
+
+echo 'This box:'
+printf '%s\n' "$SUMMARY" | sed 's/^/  /'
+[ -n "$FORCE" ] && echo "  Warning: --$FORCE sets the tier by hand instead of detecting it, and later runs keep it until --full or --light changes it"
+
+if [ -n "$DETECT_ONLY" ]; then
+	if [ -n "$DUMP" ]; then
+		python3 -I system/detect.py dump --root "${ROOT:-/}" "$DUMP"
+		echo "Wrote an anonymised test fixture of this box to $DUMP"
+	fi
+	cat "$NEW_RECORD"
+	exit 0
+fi
+
+echo 'Steps that need sudo:'
+case " $ID $ID_LIKE " in
+	*' ubuntu '*) echo '  install packages with apt, and Firefox with snap if it is missing' ;;
+	*' debian '*) echo '  install packages with apt' ;;
+esac
+echo "  add uBlock Origin to Firefox's policy, and the kiosk Back button script to Firefox"
+command -v gnome-shell >/dev/null && echo '  turn on automatic login in GDM, only if you say yes to acting like a TV'
+[ -f "$ROOT/etc/systemd/system/backkey.service" ] && echo '  remove the old backkey service, the remote helper replaces it'
+echo '  install the remote helper'
+echo "  record this box in $RECORD"
+command -v ufw >/dev/null && echo '  check whether the firewall is on'
+echo '  install the Xbox controller drivers, only if you say yes'
+
+if [ -n "$(fact pi_model)" ]; then
+	echo 'Raspberry Pi is untested until its own release'
+	if [ "$(fact mem_total_kb)" -lt 3670016 ] && [ "$FORCE" != 'light' ]; then
+		echo 'This Raspberry Pi has less than 3.5 GB of memory, add --light to install anyway'
+		exit 1
+	fi
+fi
+
+if ! ask 'Go ahead?'; then
+	echo 'Stopped, nothing was installed'
+	exit 0
+fi
 
 [ -f .env ]        || cp .env.example .env
 [ -f config.json ] || cp config.example.json config.json
@@ -36,12 +134,12 @@ echo 'Installing packages (needs sudo)...'
 case " $ID $ID_LIKE " in
 	*' debian '*|*' ubuntu '*)
 		PACKAGES='python3 curl unzip mpv flatpak wireplumber pipewire-bin libnotify-bin'
-		if [ ! -x /snap/bin/firefox ] && ! command -v firefox >/dev/null && ! command -v firefox-esr >/dev/null; then
+		if [ ! -x "$ROOT/snap/bin/firefox" ] && ! command -v firefox >/dev/null && ! command -v firefox-esr >/dev/null; then
 			[ "$ID" = 'debian' ] && PACKAGES="$PACKAGES firefox-esr"
 		fi
 		sudo apt-get update -qq
 		sudo apt-get install -y $PACKAGES
-		if [ "$ID" = 'ubuntu' ] && [ ! -x /snap/bin/firefox ] && ! command -v firefox >/dev/null; then
+		if [ "$ID" = 'ubuntu' ] && [ ! -x "$ROOT/snap/bin/firefox" ] && ! command -v firefox >/dev/null; then
 			sudo snap install firefox
 		fi
 		;;
@@ -137,7 +235,7 @@ EOF
 		gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type 'nothing'
 		gsettings set org.gnome.desktop.notifications show-banners false
 		for conf in /etc/gdm3/custom.conf /etc/gdm3/daemon.conf; do
-			[ -f "$conf" ] || continue
+			[ -f "$ROOT$conf" ] || continue
 			sudo python3 -I - "$conf" "$USER" <<'EOF'
 import re, sys
 path, user = sys.argv[1:]
@@ -159,11 +257,12 @@ else
 fi
 
 echo 'Installing the remote helper (needs sudo)...'
-if [ -f /etc/systemd/system/backkey.service ]; then # Replaced by the remote helper
+if [ -f "$ROOT/etc/systemd/system/backkey.service" ]; then # Replaced by the remote helper
 	sudo systemctl disable --now backkey
 	sudo rm -f /etc/systemd/system/backkey.service /usr/local/lib/acidtv/backkey.py
 fi
 sudo install -D -m 644 system/remote.py /usr/local/lib/acidtv/remote.py
+sudo install -D -o root -g root -m 644 "$NEW_RECORD" /usr/local/lib/acidtv/platform.json # What was found on this box, beside the helper
 sed -e "s#@HOME@#$HOME#" -e "s#@USER@#$USER#" system/remote.service | sudo tee /etc/systemd/system/acidtv-remote.service >/dev/null
 sudo systemctl daemon-reload
 sudo systemctl enable acidtv-remote
