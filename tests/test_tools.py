@@ -3,6 +3,7 @@
 
 import json
 import re
+import shlex
 import socket
 import time
 import unittest
@@ -519,6 +520,19 @@ class VMHarnessTests(SandboxedTestCase):
 				self.assertFalse(self.fake_qemu_alive())
 				ssh_pid = int((self.tmp / 'out/allowed').read_text().split()[-1])
 				self.assertFalse(alive(ssh_pid), 'the ssh that was running is stopped too')
+
+	def test_vm_teardown_still_reports_after_a_signal_under_bash(self):
+		# bash as sh runs the EXIT trap inside the redirection of the step it stopped: teardown's lines must still reach the terminal, not the step's log it deletes
+		wrapper = self.tmp / 'bash-as-sh.sh'
+		wrapper.write_text(f'exec /bin/bash --posix -c {shlex.quote(self._kill_guard + chr(10) + ". \"$0\"")} {shlex.quote(str(REPO / VM_RUNNER))} "$@"\n')
+
+		result = self.run_script(wrapper, '--scratch', str(self.scratch), env={'ACIDTV_KVM': str(self.kvm), 'FAKE_SSH_SIGNAL': 'install'})
+
+		self.assertEqual(result.returncode, 1)
+		self.assertIn('stopped by a signal', result.stderr)
+		self.assertIn('VM removed', result.stdout)
+		self.assertEqual(list(self.scratch.iterdir()), [])
+		self.assertFalse(self.fake_qemu_alive())
 
 	def test_vm_keeps_the_image_only_when_asked(self):
 		cache = self.tmp / 'cache'

@@ -113,6 +113,7 @@ stop_leftovers() {
 # teardown - always, on exit: stop what runs, stop the VM, remove its folder
 teardown() {
 	status=$?
+	[ -z "$saved_out" ] || exec 1>&3 2>&4 # bash as sh runs this inside the redirection of the step a signal stopped, its log is about to go
 	trap '' INT TERM HUP
 	[ -z "$signalled" ] || echo 'run.sh: stopped by a signal, removing the VM' >&2
 	if [ -n "$child" ]; then
@@ -148,7 +149,7 @@ remote() {
 		-o UserKnownHostsFile="$VMDIR/known_hosts" -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=accept-new \
 		-o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=8 -o LogLevel=ERROR \
 		tv@127.0.0.1 "# acidtv-vm step: $1
-$2" < "${3:-/dev/null}" &
+$2" < "${3:-/dev/null}" 3>&- 4>&- &
 	child=$!
 	wait "$child"
 	rc=$?
@@ -208,6 +209,7 @@ SCRATCH=
 VMDIR=
 child=
 signalled=
+saved_out=
 FAILED=
 
 # Sourced with ACIDTV_VM_FUNCTIONS=1, the unit tests call the functions above directly
@@ -322,6 +324,8 @@ for commit in "$XONE_COMMIT" "$XPADNEO_COMMIT"; do
 done
 [ -n "$XONE_VERSION" ] && [ -n "$XPADNEO_VERSION" ] || die 'cannot read the pinned versions in system/xbox-drivers.sh'
 
+exec 3>&1 4>&2 # The real stdout and stderr, for teardown
+saved_out=1
 trap teardown EXIT
 trap 'signalled=1; exit 1' INT TERM HUP # The message is teardown's: here, output may still go to a step's log
 
@@ -375,7 +379,7 @@ if [ -n "$UEFI" ]; then
 	set -- "$@" -drive "if=pflash,format=raw,unit=0,readonly=on,file=$OVMF_CODE" -drive "if=pflash,format=raw,unit=1,file=$VMDIR/OVMF_VARS.fd"
 fi
 echo "Booting the VM, SSH on 127.0.0.1:$PORT"
-"$@" || die 'qemu did not start'
+"$@" 3>&- 4>&- || die 'qemu did not start' # The daemon keeps no copy of the terminal
 
 waited=0
 until remote boot true > /dev/null 2>&1; do
