@@ -1,6 +1,6 @@
 #!/bin/sh
 # acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv)
-# system/xbox-drivers.sh - Xbox controller drivers: xone (USB and wireless dongle) and xpadneo (Bluetooth) fetched by commit, copied root-owned into /usr/src and built with DKMS, without running their install scripts, and their Secure Boot key offered to MOK Manager
+# system/xbox-drivers.sh - Xbox controller drivers: xone (USB and wireless dongle) and xpadneo (Bluetooth) fetched by commit, copied root-owned into /usr/src and built with DKMS, without running their install scripts, their Secure Boot key offered to MOK Manager, and taken out again by remove
 
 ROOT="${ACIDTV_ROOT:-}" # Prefix for the paths this only reads, tests point it at a made-up box. Writes never use it
 XONE_URL='https://github.com/dlundqvist/xone'
@@ -53,24 +53,28 @@ TMP=''         # Temp folder of the clones, removed on exit
 FAILED=''      # What did not install, comma separated
 KEY_CERT=''    # The signing key the key step found, empty until it ran
 KEY_IMPORTED=0 # 1 once mokutil --import asked for its enrollment in this run
+KEY_DROPPED='' # 1 once mokutil --delete asked for the removal of the key ACID TV enrolled
+REMOVED=''     # 1 once remove took something out
+CHANGED=''     # 1 once remove changed what the state file says
 
 usage() {
 	echo 'usage: xbox-drivers.sh install [--dry-run] [--virt NAME] [--secure-boot yes|no|unknown] [--distro "ID ID_LIKE"] [--free-mb N]' >&2
 	echo '       xbox-drivers.sh key [--virt NAME] [--secure-boot yes|no|unknown]' >&2
+	echo '       xbox-drivers.sh remove' >&2
 	exit 2
 }
 
-case "${1:-}" in install|key) COMMAND=$1 ;; *) usage ;; esac
+case "${1:-}" in install|key|remove) COMMAND=$1 ;; *) usage ;; esac
 shift
 
 while [ $# -gt 0 ]; do
 	case "$COMMAND $1" in
-		'install --dry-run') DRY_RUN=1 ;;
-		*' --virt')          [ $# -ge 2 ] || usage; VIRT=$2; shift ;;
-		*' --secure-boot')   [ $# -ge 2 ] || usage; SECURE_BOOT=$2; shift ;;
-		'install --distro')  [ $# -ge 2 ] || usage; DISTRO=$2; shift ;;
-		'install --free-mb') [ $# -ge 2 ] || usage; FREE_MB=$2; shift ;;
-		*)                   usage ;;
+		'install --dry-run')                         DRY_RUN=1 ;;
+		'install --virt'|'key --virt')               [ $# -ge 2 ] || usage; VIRT=$2; shift ;;
+		'install --secure-boot'|'key --secure-boot') [ $# -ge 2 ] || usage; SECURE_BOOT=$2; shift ;;
+		'install --distro')                          [ $# -ge 2 ] || usage; DISTRO=$2; shift ;;
+		'install --free-mb')                         [ $# -ge 2 ] || usage; FREE_MB=$2; shift ;;
+		*)                                           usage ;;
 	esac
 	shift
 done
@@ -86,11 +90,12 @@ fi
 
 # State file: {"xone": {"owned": bool, "version": str, "firmware": bool}, "xpadneo": {"owned": bool, "version": str}, "cert": str, "enrolled_by_us": bool}
 # owned: ACID TV installed the driver, and only then touches or removes it. version: the version it last built. firmware: xone's dongle firmware is in place
-# With the state file alone it prints "xone_owned xone_version xone_firmware xpadneo_owned xpadneo_version", - for no version
+# cert counts only when it is one of KEYS, passed in ACIDTV_KEYS: anything else reads as no key, and enrolled_by_us needs a key
+# With the state file alone it prints "xone_owned xone_version xone_firmware xpadneo_owned xpadneo_version cert enrolled_by_us", - for no version or key
 # With those five values after it, it prints the new state file, or nothing when there is nothing to change
-# With the key's path and 1 when this run imported it after those, it also sets cert, and enrolled_by_us only for a key ACID TV imported
+# With the key's path and 1 when this run imported it after those, it also sets cert, and enrolled_by_us only for a key ACID TV imported. An empty path forgets the key
 STATE_PY='
-import json, re, sys
+import json, os, re, sys
 
 def driver(value, firmware):
 	value   = value if isinstance(value, dict) else {}
@@ -106,16 +111,18 @@ try:
 except (OSError, ValueError):
 	old = None
 
-was = old if isinstance(old, dict) else {}
-new = {
+was  = old if isinstance(old, dict) else {}
+cert = was.get("cert")
+cert = cert if isinstance(cert, str) and cert in os.environ["ACIDTV_KEYS"].split() else ""
+new  = {
 	"xone"           : driver(was.get("xone"), True),
 	"xpadneo"        : driver(was.get("xpadneo"), False),
-	"cert"           : was["cert"] if isinstance(was.get("cert"), str) else "",
-	"enrolled_by_us" : was.get("enrolled_by_us") is True,
+	"cert"           : cert,
+	"enrolled_by_us" : was.get("enrolled_by_us") is True and cert != "",
 }
 
 if len(sys.argv) == 2:
-	print(int(new["xone"]["owned"]), new["xone"]["version"] or "-", int(new["xone"]["firmware"]), int(new["xpadneo"]["owned"]), new["xpadneo"]["version"] or "-")
+	print(int(new["xone"]["owned"]), new["xone"]["version"] or "-", int(new["xone"]["firmware"]), int(new["xpadneo"]["owned"]), new["xpadneo"]["version"] or "-", new["cert"] or "-", int(new["enrolled_by_us"]))
 else:
 	xone_owned, xone_version, xone_firmware, xpadneo_owned, xpadneo_version = sys.argv[2:7]
 	new["xone"]    = {"owned": xone_owned == "1", "version": xone_version, "firmware": xone_firmware == "1"}
@@ -134,24 +141,33 @@ prepare() {
 	TMP=$(mktemp -d) || return 1
 	trap 'rm -rf "$TMP"' EXIT
 	trap 'exit 1' INT TERM HUP
-	read -r XONE_OWNED XONE_RECORDED XONE_FW XPADNEO_OWNED XPADNEO_RECORDED <<EOF
-$(python3 -I -c "$STATE_PY" "$ROOT$STATE")
+	read -r XONE_OWNED XONE_RECORDED XONE_FW XPADNEO_OWNED XPADNEO_RECORDED STATE_CERT STATE_OURS <<EOF
+$(state_py "$ROOT$STATE")
 EOF
 	[ "${XONE_OWNED:-}" = 1 ] || XONE_OWNED=0
 	[ "${XONE_FW:-}" = 1 ] || XONE_FW=0
 	[ "${XPADNEO_OWNED:-}" = 1 ] || XPADNEO_OWNED=0
+	[ "${STATE_OURS:-}" = 1 ] || STATE_OURS=0
 	[ "${XONE_RECORDED:--}" != - ] || XONE_RECORDED=''
 	[ "${XPADNEO_RECORDED:--}" != - ] || XPADNEO_RECORDED=''
+	[ "${STATE_CERT:--}" != - ] || STATE_CERT=''
 }
 
-# save_state - write the state file root-owned when it changed, with the key fields once the key step ran
+# state_py <args> - run STATE_PY, told the known key paths
+state_py() {
+	ACIDTV_KEYS=$KEYS python3 -I -c "$STATE_PY" "$@"
+}
+
+# save_state - write the state file root-owned when it changed, with the key fields once the key step ran, without the key once remove asked to delete it
 save_state() {
 	if [ -n "$KEY_CERT" ]; then
 		set -- "$KEY_CERT" "$KEY_IMPORTED"
+	elif [ -n "$KEY_DROPPED" ]; then
+		set -- '' 0
 	else
 		set --
 	fi
-	python3 -I -c "$STATE_PY" "$ROOT$STATE" "$XONE_OWNED" "$XONE_RECORDED" "$XONE_FW" "$XPADNEO_OWNED" "$XPADNEO_RECORDED" "$@" > "$TMP/state.json" || return 1
+	state_py "$ROOT$STATE" "$XONE_OWNED" "$XONE_RECORDED" "$XONE_FW" "$XPADNEO_OWNED" "$XPADNEO_RECORDED" "$@" > "$TMP/state.json" || return 1
 	[ ! -s "$TMP/state.json" ] || sudo install -D -o root -g root -m 644 "$TMP/state.json" "$STATE"
 }
 
@@ -163,15 +179,28 @@ set_record() {
 	esac
 }
 
-# fail <what> - list it under what did not install
+# listed <module> - print every version DKMS lists for the module, in any state, for any kernel: xone/0.5.8, ... from dkms 3, xone, 0.5.8, ... or xone, 0.5.8: added from dkms 2
+listed() {
+	dkms status -m "$1" 2>/dev/null | sed -n -e "s|^$1/\([^,:]*\)[,:].*|\1|p" -e "s|^$1, \([^,:]*\)[,:].*|\1|p" | sort -u
+}
+
+# source_copy <module> - a /usr/src folder of the module is on the box, as the vendor's own installer leaves it
+source_copy() {
+	for folder in "$ROOT/usr/src/$1"-*; do
+		[ ! -e "$folder" ] || return 0
+	done
+	return 1
+}
+
+# fail <what> - list it under what did not install, or did not come off
 fail() {
 	FAILED="${FAILED:+$FAILED, }$1"
 }
 
-# restart_steps - what to do at the next restart, where MOK Manager asks for the password
+# restart_steps <Enroll|Delete> - what to do at the next restart, where MOK Manager asks for the password
 restart_steps() {
 	echo '  Plug in a keyboard for the next restart: a blue screen (MOK Manager) asks for this password, and it gives up after a short wait.'
-	echo '  Pick Enroll MOK, then Continue, then type the password.'
+	echo "  Pick $1 MOK, then Continue, then type the password."
 	if [ -n "$VIRT" ] && [ "$VIRT" != none ]; then
 		echo "  In a VM, enroll the key at the VM's console, and pass the Xbox wireless dongle through to the VM."
 	fi
@@ -212,7 +241,7 @@ secure_boot_key() {
 	case "$answer" in
 		*'already in the enrollment request'*)
 			echo '  The Secure Boot key is waiting to be enrolled at the next restart.'
-			restart_steps
+			restart_steps Enroll
 			;;
 		*'is already enrolled'*) ;;
 		*'is not enrolled'*)
@@ -220,7 +249,7 @@ secure_boot_key() {
 				echo '  Run ./install.sh --xbox-drivers again at a keyboard to enroll the Secure Boot key'
 			else
 				echo '  Secure Boot is on. Choose a one-time password now; you type it once more at the next restart.'
-				restart_steps
+				restart_steps Enroll
 				if ! sudo mokutil --import "$cert"; then
 					echo '  the Secure Boot key was not enrolled, run ./install.sh --xbox-drivers again to retry'
 					return 1
@@ -253,11 +282,124 @@ secure_boot_key() {
 	fi
 }
 
+# left_alone <name> <module> - say so when a driver ACID TV does not own is on the box, and touch nothing of it
+left_alone() {
+	if [ -n "$(listed "$2")" ] || source_copy "$2"; then
+		echo "  $1 was not installed by ACID TV, left alone"
+	fi
+}
+
+# take_out <name> <module> <version> <recorded> - remove a driver ACID TV owns: the pinned and the recorded version, each from DKMS when it lists it and from /usr/src, then the files placed for it
+# Never another version of the module, and while one is installed the files it shares stay. Sets CLEAN to 1 once nothing ACID TV put there is left
+take_out() {
+	name=$1 module=$2 versions=$3 shared='' CLEAN=1
+	[ -z "$4" ] || [ "$4" = "$3" ] || versions="$3 $4"
+	for found in $(listed "$module"); do
+		case " $versions " in *" $found "*) continue ;; esac
+		echo "  $name $found was not installed by ACID TV, left alone"
+		shared=1
+	done
+	for version in $versions; do # Checked versions, without spaces
+		if listed "$module" | grep -qxF -e "$version"; then
+			if ! sudo dkms remove -m "$module" -v "$version" --all; then
+				echo "  could not remove $name $version from DKMS"
+				fail "$name $version"
+				CLEAN=''
+				continue
+			fi
+		elif [ ! -e "$ROOT/usr/src/$module-$version" ]; then
+			continue
+		fi
+		if sudo rm -rf "/usr/src/$module-$version"; then
+			echo "  removed $name $version"
+			REMOVED=1
+		else
+			fail "/usr/src/$module-$version"
+			CLEAN=''
+		fi
+	done
+	if [ -z "$CLEAN" ]; then
+		echo "  keeping the files of $name while it is installed"
+		fail "$name's files"
+		return
+	fi
+	[ -z "$shared" ] || return 0
+	for file in $PLACED; do
+		case "$file" in
+			*"$name"*) sudo rm -f "$file" || { fail "$file"; CLEAN=''; } ;;
+		esac
+	done
+	if [ "$name" = xpadneo ] && [ -e "$ROOT$ERTM_OVERRIDE" ] && [ ! -L "$ROOT$ERTM_OVERRIDE" ]; then
+		sudo rm -f "$ERTM_OVERRIDE" || { fail "$ERTM_OVERRIDE"; CLEAN=''; }
+	fi
+	[ -z "$CLEAN" ] || echo "  removed the files placed for $name"
+	REMOVED=1
+}
+
+# delete_key - at a keyboard, offer to delete the Secure Boot key ACID TV enrolled, default no: other drivers signed with it stop loading
+# Only for a key the state file names as one of KEYS and enrolled by ACID TV, never a distribution or DKMS key it found already enrolled
+delete_key() {
+	[ "$STATE_OURS" = 1 ] && [ -n "$STATE_CERT" ] || return 0
+	if [ ! -t 0 ]; then # mokutil asks on stdin, stdout may be a log
+		echo '  Run ./install.sh --remove-drivers again at a keyboard to also remove the Secure Boot key ACID TV enrolled'
+		return 0
+	fi
+	echo '  Removing the Secure Boot key needs a keyboard at the next restart, where MOK Manager asks for a one-time password you choose now.'
+	printf '  Also remove the Secure Boot key the drivers used? Other drivers signed with it stop loading. [y/N] '
+	read -r answer || answer=''
+	case "$answer" in
+		y|Y|yes|Yes|YES) ;;
+		*) return 0 ;;
+	esac
+	echo '  Choose a one-time password now; you type it once more at the next restart.'
+	restart_steps Delete
+	if ! sudo mokutil --delete "$STATE_CERT"; then
+		echo '  the Secure Boot key was not removed'
+		fail 'the Secure Boot key'
+		return 0
+	fi
+	echo '  Restart to finish removing the Secure Boot key.'
+	KEY_DROPPED=1 STATE_OURS=0 CHANGED=1
+}
+
 if [ "$COMMAND" = key ]; then
 	[ "$SECURE_BOOT" = yes ] || exit 0
 	prepare || exit 1
 	secure_boot_key
 	exit
+fi
+
+if [ "$COMMAND" = remove ]; then
+	prepare || exit 1
+	[ "$XONE_OWNED" = 1 ] || [ "$XPADNEO_OWNED" = 1 ] || echo '  No Xbox drivers installed by ACID TV, nothing to remove'
+	if [ "$XONE_OWNED" = 1 ]; then
+		take_out xone xone "$XONE_VERSION" "$XONE_RECORDED"
+		[ -z "$CLEAN" ] || XONE_OWNED=0 XONE_RECORDED='' XONE_FW=0 CHANGED=1
+	else
+		left_alone xone xone
+	fi
+	if [ "$XPADNEO_OWNED" = 1 ]; then
+		take_out xpadneo hid-xpadneo "$XPADNEO_VERSION" "$XPADNEO_RECORDED"
+		[ -z "$CLEAN" ] || XPADNEO_OWNED=0 XPADNEO_RECORDED='' CHANGED=1
+	else
+		left_alone xpadneo hid-xpadneo
+	fi
+	[ -z "$REMOVED" ] || sudo udevadm control --reload || echo '  could not reload the udev rules, the restart does it'
+	delete_key
+	if [ "$XONE_OWNED$XPADNEO_OWNED$STATE_OURS" = 000 ]; then # Nothing of ACID TV's is left to remember
+		if [ -e "$ROOT$STATE" ] || [ -L "$ROOT$STATE" ]; then
+			sudo rm -f "$STATE" || fail "$STATE"
+		fi
+	elif [ -n "$CHANGED" ] && ! save_state; then
+		echo "  could not write $STATE"
+		fail "$STATE"
+	fi
+	if [ -n "$FAILED" ]; then
+		echo "  not removed: $FAILED"
+		exit 1
+	fi
+	[ -z "$REMOVED" ] || echo "  Restart to use the kernel's own xpad driver again."
+	exit 0
 fi
 
 [ -n "$DISTRO" ] || DISTRO=$(sed -n -e 's/^ID=//p' -e 's/^ID_LIKE=//p' "$ROOT/etc/os-release" 2>/dev/null | tr -d '"'"'" | tr '\n' ' ')
@@ -315,25 +457,12 @@ fi
 
 prepare || exit 1
 
-# listed <module> - print every version DKMS lists for the module, in any state, for any kernel: xone/0.5.8, ... from dkms 3, xone, 0.5.8, ... or xone, 0.5.8: added from dkms 2
-listed() {
-	dkms status -m "$1" 2>/dev/null | sed -n -e "s|^$1/\([^,:]*\)[,:].*|\1|p" -e "s|^$1, \([^,:]*\)[,:].*|\1|p" | sort -u
-}
-
 # installed_here <module> <version> - DKMS lists that version as installed for the running kernel
 installed_here() {
 	dkms status -m "$1" 2>/dev/null | sed -n \
 		-e "s|^$1/\([^,:]*\), \([^,]*\), [^:]*: installed.*|\1 \2|p" \
 		-e "s|^$1, \([^,]*\), \([^,]*\), [^:]*: installed.*|\1 \2|p" \
 		| grep -qxF "$2 $KERNEL"
-}
-
-# source_copy <module> - a /usr/src folder of the module is on the box, as the vendor's own installer leaves it
-source_copy() {
-	for folder in "$ROOT/usr/src/$1"-*; do
-		[ ! -e "$folder" ] || return 0
-	done
-	return 1
 }
 
 # configs_present <module> - every /etc file of the module is on the box

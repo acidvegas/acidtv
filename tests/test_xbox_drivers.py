@@ -143,7 +143,7 @@ cp "${FAKE_BIN_FILE:-$archive}" "$folder/$1"'''
 
 
 class XboxDriverTests(SandboxedTestCase):
-	'''system/xbox-drivers.sh install and key: pinned commits, root-owned copies, DKMS, the dongle firmware, the Secure Boot key and the state file'''
+	'''system/xbox-drivers.sh install, key and remove: pinned commits, root-owned copies, DKMS, the dongle firmware, the Secure Boot key, the state file, and taking out only what ACID TV put there'''
 
 	def setUp(self):
 		super().setUp()
@@ -293,6 +293,27 @@ class XboxDriverTests(SandboxedTestCase):
 		'''
 
 		return json.loads(result.saved(STATE))
+
+	def remove(self, tty: bool = False, input: str | None = None, **env: str):
+		'''
+		Run the remove subcommand and return the ScriptResult
+
+		:param tty: give it a terminal on stdin, stdout stays a pipe
+		:param input: what is typed or piped into it
+		:param env: variables added to its environment
+		'''
+
+		return self.run_script(SCRIPT, 'remove', env={'ACIDTV_ROOT': str(self.root), **env}, tty=tty, input=input)
+
+	def removals(self, result, module: str) -> list[list[str]]:
+		'''
+		Return the sudo calls of a run that take something of a module out: its DKMS versions, its /usr/src copies and the files placed for it
+
+		:param result: the ScriptResult
+		:param module: xone or xpadneo
+		'''
+
+		return [c for c in self.sudo(result) if c[:2] in (['dkms', 'remove'], ['rm', '-rf'], ['rm', '-f']) and any(module in arg for arg in c) and c[-1] != STATE]
 
 	def test_dry_run_touches_nothing(self):
 		result = self.drivers('--dry-run')
@@ -556,7 +577,7 @@ class XboxDriverTests(SandboxedTestCase):
 		self.assertEqual([c for c in result.calls if c[0] != 'id'], [])
 
 	def test_bad_arguments_are_usage_errors(self):
-		for args in ((), ('remove',), ('install', '--secure-boot', 'maybe'), ('install', '--free-mb', 'lots'), ('install', '--virt'), ('key', '--secure-boot', 'maybe'), ('key', '--virt'), ('key', '--dry-run'), ('key', '--distro', 'debian'), ('key', '--free-mb', '5000')):
+		for args in ((), ('uninstall',), ('remove', '--dry-run'), ('remove', '--virt', 'kvm'), ('remove', '--secure-boot', 'yes'), ('install', '--secure-boot', 'maybe'), ('install', '--free-mb', 'lots'), ('install', '--virt'), ('key', '--secure-boot', 'maybe'), ('key', '--virt'), ('key', '--dry-run'), ('key', '--distro', 'debian'), ('key', '--free-mb', '5000')):
 			result = self.run_script(SCRIPT, *args, env={'ACIDTV_ROOT': str(self.root)})
 			self.assertEqual(result.returncode, 2, args)
 			self.assertEqual(result.calls, [])
@@ -855,6 +876,167 @@ class XboxDriverTests(SandboxedTestCase):
 		self.assertEqual(result.returncode, 1)
 		self.assertIn('mokutil could not check the Secure Boot key', result.stdout)
 		self.assertEqual(self.imports(result), [])
+
+	def test_remove_takes_out_both_owned_drivers(self):
+		self.put_state()
+		result = self.remove(FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: installed\nhid-xpadneo/v0.10.5, {KERNEL}, x86_64: installed')
+		calls  = result.calls
+		self.assertEqual(result.returncode, 0, result.stdout)
+		for module, version in (('xone', '0.5.8'), ('hid-xpadneo', 'v0.10.5')):
+			remove = calls.index(['sudo', 'dkms', 'remove', '-m', module, '-v', version, '--all'])
+			self.assertLess(remove, calls.index(['sudo', 'rm', '-rf', f'/usr/src/{module}-{version}']))
+		for path in PLACED_ETC:
+			self.assertIn(['sudo', 'rm', '-f', path], calls)
+		self.assertLess(max(calls.index(['sudo', 'rm', '-f', path]) for path in PLACED_ETC), calls.index(['sudo', 'udevadm', 'control', '--reload']))
+		self.assertIn(['sudo', 'rm', '-f', STATE], calls)
+		self.assertTrue(all(c[0] in SUDO_ALLOWED for c in self.sudo(result)), self.sudo(result))
+		self.assertIn('removed xone 0.5.8', result.stdout)
+		self.assertIn('removed xpadneo v0.10.5', result.stdout)
+		self.assertIn("Restart to use the kernel's own xpad driver again.", result.stdout)
+
+	def test_remove_deletes_the_blacklist_so_xpad_works_again(self):
+		self.put_state(xpadneo=None)
+		calls = self.remove(FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: installed').calls
+		self.assertIn(['sudo', 'rm', '-f', '/etc/modprobe.d/xone-blacklist.conf'], calls)
+		for name in DONGLES:
+			self.assertTrue(any(c[:3] == ['sudo', 'rm', '-f'] and f'/lib/firmware/xone_dongle_{name}.bin' in c for c in calls), name)
+		self.assertFalse(any('xpadneo' in ' '.join(c) for c in calls if c[0] == 'sudo')) # Only xone's files: xpadneo is not ACID TV's
+
+	def test_unowned_driver_at_the_same_version_is_left_alone(self):
+		self.put_state(xone=None)
+		self.put_firmware()
+		self.put_configs()
+		self.put(f'{XONE_DIR}/dkms.conf', 'PACKAGE_VERSION="0.5.8"\n')
+		result = self.remove(FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: installed\nhid-xpadneo/v0.10.5, {KERNEL}, x86_64: installed')
+		self.assertEqual(result.returncode, 0, result.stdout)
+		self.assertIn('xone was not installed by ACID TV, left alone', result.stdout)
+		self.assertEqual(self.removals(result, 'xone'), []) # Not its DKMS versions, its /usr/src copy, its blacklist or its firmware
+		self.assertIn(['sudo', 'dkms', 'remove', '-m', 'hid-xpadneo', '-v', 'v0.10.5', '--all'], result.calls)
+
+	def test_drivers_installed_some_other_way_are_left_alone_without_a_state_file(self):
+		self.put('/usr/src/hid-xpadneo-v0.11/dkms.conf')
+		self.put('/etc/modprobe.d/99-xpadneo-bluetooth.conf', 'options bluetooth disable_ertm=Y\n')
+		result = self.remove(FAKE_DKMS_STATUS=f'xone, 0.5.8, {KERNEL}, x86_64: installed')
+		self.assertEqual(result.returncode, 0, result.stdout)
+		self.assertEqual(result.stdout.count('was not installed by ACID TV, left alone'), 2)
+		self.assertEqual([c[:2] for c in result.calls if c[0] != 'rm'], [['dkms', 'status']] * 2) # rm takes out the temp folder
+
+	def test_remove_takes_out_the_recorded_and_the_pinned_version(self):
+		self.put_state(xone='0.5.7', xpadneo=None)
+		result = self.remove(FAKE_DKMS_STATUS=f'xone/0.5.7, {KERNEL}, x86_64: installed\nxone/0.5.8, {KERNEL}, x86_64: installed')
+		self.assertEqual(result.returncode, 0, result.stdout)
+		for version in ('0.5.7', '0.5.8'):
+			self.assertIn(['sudo', 'dkms', 'remove', '-m', 'xone', '-v', version, '--all'], result.calls)
+			self.assertIn(['sudo', 'rm', '-rf', f'/usr/src/xone-{version}'], result.calls)
+		self.assertIn(['sudo', 'rm', '-f', STATE], result.calls)
+
+	def test_a_version_not_listed_is_not_removed_from_dkms(self):
+		self.put_state(xone='0.5.7', xpadneo=None)
+		result = self.remove(FAKE_DKMS_STATUS='xone, 0.5.7: added')
+		self.assertEqual(result.returncode, 0, result.stdout)
+		self.assertIn(['sudo', 'dkms', 'remove', '-m', 'xone', '-v', '0.5.7', '--all'], result.calls) # dkms 2 format
+		self.assertFalse(any(c[:3] == ['sudo', 'dkms', 'remove'] and '0.5.8' in c for c in result.calls))
+		self.assertNotIn(['sudo', 'rm', '-rf', XONE_DIR], result.calls)
+
+	def test_claimed_but_unbuilt_driver_has_only_the_pinned_version(self):
+		self.put_state(xone='', xpadneo=None, firmware=False) # Claimed before the root copy, interrupted before DKMS
+		self.put(f'{XONE_DIR}/dkms.conf')
+		result = self.remove()
+		self.assertEqual(result.returncode, 0, result.stdout)
+		self.assertFalse(any(c[:3] == ['sudo', 'dkms', 'remove'] for c in result.calls))
+		self.assertEqual([c for c in self.sudo(result) if c[:2] == ['rm', '-rf']], [['rm', '-rf', XONE_DIR]])
+		self.assertIn(['sudo', 'rm', '-f', STATE], result.calls)
+
+	def test_another_version_beside_an_owned_driver_keeps_the_files_it_shares(self):
+		self.put_state(xone='0.5.8', xpadneo=None)
+		result = self.remove(FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: installed\nxone/0.6.0, {KERNEL}, x86_64: installed')
+		self.assertEqual(result.returncode, 0, result.stdout)
+		self.assertIn('xone 0.6.0 was not installed by ACID TV, left alone', result.stdout)
+		self.assertEqual(self.removals(result, 'xone'), [['dkms', 'remove', '-m', 'xone', '-v', '0.5.8', '--all'], ['rm', '-rf', XONE_DIR]]) # Its blacklist and firmware stay for 0.6.0
+		self.assertIn(['sudo', 'rm', '-f', STATE], result.calls)
+
+	def test_remove_with_nothing_installed_says_so(self):
+		result = self.remove()
+		self.assertEqual(result.returncode, 0, result.stdout)
+		self.assertIn('No Xbox drivers installed by ACID TV, nothing to remove', result.stdout)
+		self.assertEqual([c for c in result.calls if c[0] != 'rm'], [['dkms', 'status', '-m', 'xone'], ['dkms', 'status', '-m', 'hid-xpadneo']]) # rm takes out the temp folder
+		self.assertNotIn('Restart', result.stdout)
+
+	def test_remove_deletes_the_state_file(self):
+		self.put_state(cert=DKMS_KEY)
+		result = self.remove(FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: installed\nhid-xpadneo/v0.10.5, {KERNEL}, x86_64: installed')
+		self.assertEqual(result.returncode, 0, result.stdout)
+		self.assertEqual([c for c in result.calls if c[0] == 'sudo'][-1], ['sudo', 'rm', '-f', STATE]) # Last, once everything else came off
+		self.assertFalse(any(c[:2] == ['sudo', 'install'] for c in result.calls))
+
+	def test_partial_failure_lists_what_did_not_come_off(self):
+		self.put_state(cert=DKMS_KEY, enrolled_by_us=True)
+		result = self.remove(FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: installed\nhid-xpadneo/v0.10.5, {KERNEL}, x86_64: installed', FAKE_DKMS_FAIL='remove hid-xpadneo')
+		self.assertEqual(result.returncode, 1)
+		self.assertIn("not removed: xpadneo v0.10.5, xpadneo's files", result.stdout)
+		self.assertIn(['sudo', 'rm', '-f', '/etc/modprobe.d/xone-blacklist.conf'], result.calls)
+		self.assertNotIn(['sudo', 'rm', '-rf', XPADNEO_DIR], result.calls) # DKMS still uses it
+		self.assertEqual([c for c in self.removals(result, 'xpadneo') if c[0] == 'rm'], [])
+		self.assertEqual(self.saved_state(result), state(None, 'v0.10.5', cert=DKMS_KEY, enrolled_by_us=True)) # Still ours, the next run tries again
+		self.assertNotIn(['sudo', 'rm', '-f', STATE], result.calls)
+
+	def test_stray_ertm_override_goes_only_with_an_owned_xpadneo(self):
+		override = '/etc/modprobe.d/99-xpadneo-bluetooth.conf'
+		self.put(override, 'options bluetooth disable_ertm=Y\n')
+		self.put_state(xone=None)
+		self.assertIn(['sudo', 'rm', '-f', override], self.remove().calls)
+		self.put_state(xpadneo=None)
+		self.assertFalse(any(override in c for c in self.remove().calls))
+		(self.root / override.lstrip('/')).unlink()
+		(self.root / override.lstrip('/')).symlink_to('/dev/null')
+		self.put_state(xone=None)
+		self.assertFalse(any(override in c for c in self.remove().calls))
+
+	def test_key_delete_is_offered_only_for_our_key_and_defaults_to_no(self):
+		self.put_state(enrolled_by_us=True, cert=DKMS_KEY)
+		result = self.remove(tty=True, input='\n')
+		self.assertFalse(any('--delete' in c for c in result.calls))
+		self.assertIn('Also remove the Secure Boot key the drivers used? Other drivers signed with it stop loading. [y/N]', result.stdout)
+		self.assertIn('needs a keyboard at the next restart', result.stdout)
+		self.assertEqual(self.saved_state(result), state(None, None, cert=DKMS_KEY, enrolled_by_us=True)) # The key is still ACID TV's, so the next run offers it again
+		result = self.remove(tty=True, input='y\n')
+		self.assertIn(['sudo', 'mokutil', '--delete', DKMS_KEY], result.calls)
+		self.assertIn('Pick Delete MOK, then Continue, then type the password.', result.stdout)
+		self.assertLess(result.stdout.index('Delete MOK'), result.stdout.index('@@SUDO@@', result.stdout.index('[y/N]'))) # The steps come before mokutil asks
+		self.assertIn(['sudo', 'rm', '-f', STATE], result.calls)
+		self.put_state(enrolled_by_us=False, cert=DKMS_KEY)
+		result = self.remove(tty=True, input='y\n')
+		self.assertNotIn('Secure Boot key', result.stdout)
+		self.assertFalse(any('mokutil' in c for c in result.calls))
+		self.assertIn(['sudo', 'rm', '-f', STATE], result.calls) # A key ACID TV did not enroll is not a reason to keep the file
+
+	def test_key_only_state_file(self):
+		self.put(STATE, json.dumps({'cert': SHIM_KEY, 'enrolled_by_us': True}))
+		result = self.remove()
+		self.assertEqual(result.returncode, 0, result.stdout)
+		self.assertIn('No Xbox drivers installed by ACID TV, nothing to remove', result.stdout)
+		self.assertIn('Run ./install.sh --remove-drivers again at a keyboard to also remove the Secure Boot key', result.stdout)
+		self.assertFalse([c for c in result.calls if c[0] == 'sudo']) # No terminal: no prompt, and the file stays as it is
+		result = self.remove(tty=True, input='y\n')
+		self.assertEqual(result.returncode, 0, result.stdout)
+		self.assertEqual(self.sudo(result), [['mokutil', '--delete', SHIM_KEY], ['rm', '-f', STATE]])
+
+	def test_failed_key_delete_keeps_the_key_recorded(self):
+		self.put(STATE, json.dumps({'cert': SHIM_KEY, 'enrolled_by_us': True}))
+		self.shell_fake('sudo', '[ "$1 $2" = "mokutil --delete" ] && exit 1\necho @@SUDO@@')
+		result = self.remove(tty=True, input='y\n')
+		self.assertEqual(result.returncode, 1)
+		self.assertIn('not removed: the Secure Boot key', result.stdout)
+		self.assertFalse(any(c[-1] == STATE for c in result.calls))
+
+	def test_invalid_cert_is_never_passed_to_mokutil(self):
+		for cert in ('/etc/shadow', f'{DKMS_KEY} --help', '--reset', f'/var/lib/dkms/../dkms/mok.pub', ['x'], 7):
+			self.put_state(xone=None, xpadneo=None, cert=cert, enrolled_by_us=True)
+			result = self.remove(tty=True, input='y\n')
+			self.assertEqual(result.returncode, 0, (cert, result.stdout))
+			self.assertFalse(any(c[0] == 'mokutil' or 'mokutil' in c for c in result.calls), cert)
+			self.assertNotIn('Secure Boot key', result.stdout, cert)
+			self.assertEqual(self.sudo(result), [['rm', '-f', STATE]], cert) # Counts as no key, so nothing is left to keep
 
 
 def state(xone: str | None, xpadneo: str | None, firmware: bool = True, cert: str = '', enrolled_by_us: bool = False) -> dict:
