@@ -631,7 +631,7 @@ retire() {
 	set_record "$1" 1 "$3"
 }
 
-# driver <name> <module> <version> <url> <commit> <tree> - install or repair one driver ACID TV owns, set RESULT to installed, foreign or failed
+# driver <name> <module> <version> <url> <commit> <tree> - install or repair one driver ACID TV owns, set RESULT to installed, foreign, newer or failed
 driver() {
 	name=$1 module=$2 version=$3 url=$4 commit=$5 tree=$6
 	RESULT=failed
@@ -655,6 +655,13 @@ driver() {
 				return 0
 			fi
 		done
+	fi
+
+	# A version ACID TV recorded that is newer than the pin, as after going back to an older ACID TV, is never downgraded: no build, no removal, no state change
+	if [ "$owned" = 1 ] && [ -n "$recorded" ] && [ "$recorded" != "$version" ] && [ "$(printf '%s\n%s\n' "$version" "$recorded" | sort -V | tail -n 1)" = "$recorded" ]; then
+		echo "  $name $recorded is newer than this ACID TV pins, left as is"
+		RESULT=newer
+		return 0
 	fi
 
 	if [ "$owned" = 1 ] && installed_here "$module" "$version"; then

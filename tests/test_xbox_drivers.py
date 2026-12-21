@@ -444,6 +444,18 @@ class XboxDriverTests(SandboxedTestCase):
 		self.assertIn('xone 0.6.0 is installed, not by ACID TV', result.stdout)
 		self.assertFalse(any('xone' in ' '.join(c) for c in result.calls if c[0] in ('git', 'sudo', 'curl') and c[-1] != STATE))
 
+	def test_owned_driver_newer_than_the_pin_is_left_as_is(self):
+		self.put_state(xone='0.6.0', xpadneo='v0.11.0', firmware=False) # Recorded by a later ACID TV, before a rollback
+		self.put_configs()
+		before = (self.root / STATE.lstrip('/')).read_text()
+		result = self.drivers(FAKE_DKMS_STATUS=f'xone/0.6.0, {KERNEL}, x86_64: installed\nhid-xpadneo/v0.11.0, {KERNEL}, x86_64: installed')
+		self.assertEqual(result.returncode, 0, result.stdout)
+		self.assertIn('xone 0.6.0 is newer than this ACID TV pins, left as is', result.stdout)
+		self.assertIn('xpadneo v0.11.0 is newer than this ACID TV pins, left as is', result.stdout)
+		self.assertFalse([c for c in result.calls if c[0] in ('git', 'curl')]) # No build, and no firmware either
+		self.assertEqual([c for c in self.sudo(result) if c[0] != 'apt-get'], []) # Nothing retired, no state written
+		self.assertEqual((self.root / STATE.lstrip('/')).read_text(), before)
+
 	def test_same_version_installed_with_firmware_is_skipped(self):
 		self.put_state()
 		self.put_firmware()
