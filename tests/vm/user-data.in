@@ -1,0 +1,23 @@
+#cloud-config
+# acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv)
+# tests/vm/user-data.in - cloud-init settings of the throwaway VM made by tests/vm/run.sh, which puts the per-run key in place of @PUBKEY@
+hostname: acidtv-vm
+users:
+  - name: tv
+    shell: /bin/bash
+    lock_passwd: true
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    ssh_authorized_keys:
+      - @PUBKEY@
+disable_root: true
+ssh_pwauth: false
+# A fresh cloud VM runs its own apt jobs at first boot: apt waits for their lock instead of failing the install
+write_files:
+  - path: /etc/apt/apt.conf.d/90acidtv-vm
+    content: |
+      DPkg::Lock::Timeout "600";
+# The installer's stdin is a pipe here, answered by check.py: no package script may wait on it for a question
+bootcmd:
+  - echo 'debconf debconf/frontend select Noninteractive' | debconf-set-selections
+runcmd:
+  - systemctl disable --now apt-daily.timer apt-daily-upgrade.timer

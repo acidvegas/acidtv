@@ -1,7 +1,8 @@
 # acidtv - Developed by acidvegas in Python (https://github.com/acidvegas/acidtv)
-# tests/test_tools.py - the local developer tools (tests/nested/run.sh and check.py) against fake gnome-shell, dbus-run-session and gdbus
+# tests/test_tools.py - the local developer tools (tests/nested and tests/vm, run.sh and check.py each) against fake gnome-shell, dbus-run-session, gdbus, qemu, curl and ssh
 
 import json
+import re
 import socket
 import time
 import unittest
@@ -44,6 +45,116 @@ SETSID = '''
 echo $$ > "$FAKE_OUT/group.pid"
 exec /usr/bin/setsid "$@"
 ''' # The real setsid, so the nested session gets a group of its own, led by this pid after exec
+
+VM_RUNNER   = 'tests/vm/run.sh'
+VM_CHECKER  = 'tests/vm/check.py'
+IMAGE_NAME  = 'debian-13-genericcloud-amd64.qcow2'
+VM_CHECKS   = ['PASS install', 'PASS record', 'PASS detect-only', 'PASS rerun', 'PASS drivers-dry']
+QEMU = '''
+pidfile=
+previous=
+for arg in "$@"; do
+	[ "$previous" = -pidfile ] && pidfile=$arg
+	previous=$arg
+done
+python3 -c 'import time; time.sleep(120)' "$@" > /dev/null 2>&1 < /dev/null &
+echo $! > "$pidfile"
+echo $! > "$FAKE_OUT/qemu.pid"
+echo $! >> "$FAKE_OUT/allowed"
+''' # Stands in for qemu -daemonize: a process of its own whose command line names the VM folder, its pid in the -pidfile
+CURL = '''
+out=
+url=
+while [ $# -gt 0 ]; do
+	case "$1" in
+		-o)        out=$2; shift ;;
+		https://*) url=$1 ;;
+	esac
+	shift
+done
+case "$url" in
+	*/SHA512SUMS)
+		sum=$(printf 'not a real image' | sha512sum | cut -d ' ' -f 1)
+		[ -z "${FAKE_BAD_SUM:-}" ] || sum=$(printf '%0128d' 0)
+		printf '%0128d  other-image.raw\\n%s  debian-13-genericcloud-amd64.qcow2\\n' 1 "$sum" > "$out"
+		;;
+	*)
+		printf 'not a real image' > "$out"
+		;;
+esac
+''' # Writes an image, and a SHA512SUMS that matches it unless FAKE_BAD_SUM is set
+SSH_KEYGEN = '''
+key=
+previous=
+for arg in "$@"; do
+	[ "$previous" = -f ] && key=$arg
+	previous=$arg
+done
+echo 'fake private key' > "$key"
+echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKeyForTestsOnlyFakeKeyForTestsOnlyAB acidtv-vm' > "$key.pub"
+'''
+VM_GIT = '''
+[ "$1" = -C ] || { echo "VIOLATION git $*" >> "$FAKE_LOG"; exit 1; }
+printf 'install.sh\\0system/detect.py\\0'
+''' # Only the file list the harness asks for
+VM_SSH = '''
+script=
+for arg in "$@"; do script=$arg; done
+echo $$ >> "$FAKE_OUT/allowed"
+printf '%s\\036' "$script" >> "$FAKE_OUT/scripts"
+step=$(printf '%s\\n' "$script" | sed -n '1s/^# acidtv-vm step: //p')
+if [ -n "$step" ] && [ "$step" = "${FAKE_SSH_SIGNAL:-}" ]; then
+	/bin/kill -s TERM "$(awk '{ sub(/^.*\\) /, ""); print $3 }' /proc/$$/stat)"
+	exec sleep 30
+fi
+if [ -n "$step" ] && [ "$step" = "${FAKE_SSH_FAIL:-}" ]; then
+	echo "the fake $step step failed"
+	exit 1
+fi
+case "$step" in
+	copy)        cat > "$FAKE_OUT/tree.tar" ;;
+	record)      cat "$FAKE_OUT/platform.json" ;;
+	identifiers) printf '00:00:00:00:00:00\\n52:54:00:12:34:56\\nacidtv-fake-machine-id\\n' ;;
+esac
+exit 0
+''' # Keeps each script it is given in scripts, answers each step by the label on its first line, fails the one named in FAKE_SSH_FAIL, or sends the harness TERM (its pid leads the process group) at FAKE_SSH_SIGNAL
+VM_KILL = '''
+last=
+for arg in "$@"; do last=$arg; done
+if ! grep -qx -- "$last" "$FAKE_OUT/allowed" 2> /dev/null; then
+	echo "VIOLATION kill $*" >> "$FAKE_LOG"
+	exit 1
+fi
+exec /bin/kill "$@"
+''' # The sandbox refuses every kill, this one signals only the fake qemu and fake ssh processes
+FAKE_INSTALLER = '''
+printf '\\nGo ahead? [Y/n] '
+read -r answer
+echo "go=$answer"
+printf '\\nInstall RetroArch and its cores for the retro consoles? [Y/n] '
+read -r answer
+echo "retroarch=$answer"
+printf '\\nInstall drivers for Xbox One and One S controllers (USB, wireless dongle, Bluetooth)? [y/N] '
+read -r answer
+echo "drivers=$answer"
+exit 3
+'''
+
+
+def alive(pid: int) -> bool:
+	'''
+	Whether a process is still there after up to 4 seconds, read from /proc, never signalled
+
+	:param pid: process id
+	'''
+
+	time_left = 40
+
+	while time_left and Path(f'/proc/{pid}').exists() and 'Z' not in (Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[-1].split()[:1] or ['']):
+		time_left -= 1
+		time.sleep(0.1)
+
+	return bool(time_left == 0)
 
 
 class NestedRunnerTests(SandboxedTestCase):
@@ -163,17 +274,6 @@ class NestedRunnerTests(SandboxedTestCase):
 			self.assertFalse(any(call[0] == 'gnome-shell' for call in result.calls), name)
 			self.assertEqual(list(self.parent.iterdir()), [], name)
 
-	def alive(self, pid: int) -> bool:
-		'''Whether a process still exists, read from /proc, never signalled'''
-
-		time_left = 40
-
-		while time_left and Path(f'/proc/{pid}').exists() and 'Z' not in (Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[-1].split()[:1] or ['']):
-			time_left -= 1
-			time.sleep(0.1)
-
-		return bool(time_left == 0)
-
 	def interrupted(self, probe_body: str, signal_name: str):
 		'''Run a command that sends the runner a signal, then reports what was started and left behind'''
 
@@ -191,7 +291,7 @@ class NestedRunnerTests(SandboxedTestCase):
 				self.assertEqual(result.returncode, 1)
 				group = [call for call in result.calls if call[0] == 'kill' and call[-1] == f"-{pids['group']}"]
 				self.assertEqual([call[1:3] for call in group], [['-s', 'TERM']], 'the group gets TERM and, as it stops at once, nothing more')
-				self.assertFalse(self.alive(pids['gnome-shell']), 'the nested shell is gone')
+				self.assertFalse(alive(pids['gnome-shell']), 'the nested shell is gone')
 				self.assertEqual(list(self.parent.iterdir()), [])
 				self.assertEqual(list((self.tmp / 't').iterdir()), [])
 
@@ -202,7 +302,7 @@ class NestedRunnerTests(SandboxedTestCase):
 
 		self.assertEqual(result.returncode, 1)
 		self.assertEqual([call[1:3] for call in kills], [['-s', 'TERM'], ['-s', 'KILL']], 'TERM first, then KILL when the command ignored it')
-		self.assertFalse(self.alive(pids['gnome-shell']))
+		self.assertFalse(alive(pids['gnome-shell']))
 		self.assertEqual(list(self.parent.iterdir()), [])
 
 	def test_cleanup_removes_nothing_it_did_not_make(self):
@@ -282,6 +382,388 @@ esac
 
 		self.assertEqual(result.returncode, 1)
 		self.assertIn('FAIL unsafe mode', result.stdout)
+
+
+class VMHarnessTests(SandboxedTestCase):
+	def setUp(self):
+		super().setUp()
+
+		self.scratch = self.tmp / 'scratch'
+		self.scratch.mkdir()
+		self.kvm = self.tmp / 'kvm'
+		self.kvm.touch()
+		(self.tmp / 'out/allowed').touch()
+		self.shell_fake('qemu-system-x86_64', QEMU)
+		self.shell_fake('curl', CURL)
+		self.shell_fake('ssh-keygen', SSH_KEYGEN)
+		self.shell_fake('git', VM_GIT)
+		self.shell_fake('ssh', VM_SSH)
+		self.shell_fake('kill', VM_KILL)
+		self.write_record()
+
+	def write_record(self, **override):
+		"""
+		Put the record the fake VM hands out, a light KVM box booted without EFI unless override says otherwise
+
+		:param override: record fields to replace
+		"""
+
+		record = self.record_for('vm-demo', **{'tier': 'light', 'backend': 'sway', 'efi': False, 'efi_bits': None, 'secure_boot': None, **override})
+		(self.tmp / 'out/platform.json').write_text(json.dumps(record))
+
+	def vm(self, *args: str, **env: str):
+		"""
+		Run the harness against the fakes, with a temp file as /dev/kvm
+
+		:param args: its arguments
+		:param env: variables for the fakes, such as FAKE_SSH_FAIL
+		"""
+
+		return self.run_script(VM_RUNNER, *args, env={'ACIDTV_KVM': str(self.kvm), **env})
+
+	def fake_qemu_alive(self) -> bool:
+		"""Whether the process the fake qemu started is still there"""
+
+		pidfile = self.tmp / 'out/qemu.pid'
+
+		return pidfile.exists() and alive(int(pidfile.read_text()))
+
+	def checks(self, result) -> list[str]:
+		"""
+		The PASS and FAIL lines a run printed
+
+		:param result: what run_script() returned
+		"""
+
+		return [line for line in result.stdout.splitlines() if line.startswith(('PASS ', 'FAIL '))]
+
+	def remote_scripts(self) -> list[str]:
+		"""What the harness ran in the VM, one script per ssh call, as the fake ssh kept them (the call log splits a script at its newlines)"""
+
+		return (self.tmp / 'out/scripts').read_text().split('\x1e')[:-1]
+
+	def test_vm_refuses_a_scratch_folder_inside_the_repo_or_none(self):
+		for args in ([], ['--scratch', str(REPO / 'scratch')], ['--scratch', str(self.home)], ['--scratch', '/'], ['--scratch', str(REPO)]):
+			with self.subTest(args):
+				result = self.vm(*args)
+				self.assertEqual(result.returncode, 2)
+				self.assertFalse(any(c[0] == 'qemu-system-x86_64' for c in result.calls))
+
+	def test_vm_refuses_a_cache_inside_the_scratch_folder_and_a_plain_http_image(self):
+		inside = self.scratch / 'cache'
+		inside.mkdir()
+
+		for args in (['--keep-image', str(inside)], ['--keep-image', str(self.scratch)], ['--keep-image', str(REPO)], ['--image', 'http://example.invalid/debian.qcow2']):
+			with self.subTest(args):
+				result = self.vm('--scratch', str(self.scratch), *args)
+				self.assertEqual(result.returncode, 2)
+				self.assertEqual([c for c in result.calls if c[0] in ('curl', 'qemu-system-x86_64')], [])
+
+		inside.rmdir()
+		self.assertEqual(list(self.scratch.iterdir()), [])
+
+	def test_vm_refuses_root_no_kvm_and_missing_tools(self):
+		self.shell_fake('id', 'echo 0')
+		self.assertEqual(self.vm('--scratch', str(self.scratch)).returncode, 1)
+		self.shell_fake('id', 'echo 1000')
+
+		self.kvm.unlink()
+		self.assertEqual(self.vm('--scratch', str(self.scratch)).returncode, 1)
+		self.kvm.touch()
+
+		result = self.run_script(VM_RUNNER, '--scratch', str(self.scratch), env={'ACIDTV_KVM': str(self.kvm)}, without=('xorriso', 'genisoimage'))
+		self.assertEqual(result.returncode, 1)
+
+		for name in ('qemu-system-x86_64', 'ssh', 'curl'):
+			result = self.run_script(VM_RUNNER, '--scratch', str(self.scratch), env={'ACIDTV_KVM': str(self.kvm)}, without=(name,))
+			self.assertEqual(result.returncode, 1, name)
+			self.assertFalse(any(c[0] == 'qemu-system-x86_64' for c in result.calls), name)
+
+		self.assertEqual(list(self.scratch.iterdir()), [])
+
+	def test_vm_runs_every_check_and_removes_everything(self):
+		result = self.vm('--scratch', str(self.scratch))
+
+		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+		self.assertEqual(self.checks(result), VM_CHECKS)
+		self.assertIn('VM removed', result.stdout)
+		self.assertEqual(list(self.scratch.iterdir()), [], 'the image and SHA512SUMS go too')
+		self.assertFalse(self.fake_qemu_alive())
+
+	def test_vm_is_destroyed_even_when_a_check_fails(self):
+		result = self.vm('--scratch', str(self.scratch), FAKE_SSH_FAIL='install')
+
+		self.assertNotEqual(result.returncode, 0)
+		self.assertIn('FAIL install', result.stdout)
+		self.assertIn('VM removed', result.stdout)
+		self.assertEqual(list(self.scratch.iterdir()), [])
+		self.assertFalse(self.fake_qemu_alive())
+
+		for step in ('record', 'detect-only', 'rerun', 'drivers-dry'):
+			with self.subTest(step):
+				result = self.vm('--scratch', str(self.scratch), FAKE_SSH_FAIL=step)
+				self.assertEqual(result.returncode, 1)
+				self.assertIn(f'FAIL {step}', result.stdout)
+				self.assertEqual(len(self.checks(result)), len(VM_CHECKS), 'the other checks still run')
+				self.assertEqual(list(self.scratch.iterdir()), [])
+
+	def test_vm_is_destroyed_when_the_harness_is_stopped(self):
+		for step in ('boot', 'install'):
+			with self.subTest(step):
+				result = self.vm('--scratch', str(self.scratch), FAKE_SSH_SIGNAL=step)
+
+				self.assertEqual(result.returncode, 1)
+				self.assertIn('stopped by a signal', result.stderr)
+				self.assertIn('VM removed', result.stdout)
+				self.assertEqual(list(self.scratch.iterdir()), [])
+				self.assertFalse(self.fake_qemu_alive())
+				ssh_pid = int((self.tmp / 'out/allowed').read_text().split()[-1])
+				self.assertFalse(alive(ssh_pid), 'the ssh that was running is stopped too')
+
+	def test_vm_keeps_the_image_only_when_asked(self):
+		cache = self.tmp / 'cache'
+		cache.mkdir()
+
+		self.vm('--scratch', str(self.scratch), '--keep-image', str(cache), FAKE_SSH_FAIL='install')
+		self.assertEqual(list(self.scratch.iterdir()), [])
+		self.assertEqual(sorted(p.name for p in cache.iterdir()), ['SHA512SUMS', IMAGE_NAME])
+
+		result = self.vm('--scratch', str(self.scratch), '--keep-image', str(cache))
+		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+		self.assertEqual([c[-1].rsplit('/', 1)[-1] for c in result.calls if c[0] == 'curl'], ['SHA512SUMS'], 'the kept image is checked, not fetched again')
+		self.assertIn(['-b', str(cache / IMAGE_NAME)], [c[i:i + 2] for c in result.calls if c[0] == 'qemu-img' for i in range(len(c))])
+		self.assertEqual(list(self.scratch.iterdir()), [])
+		self.assertEqual(sorted(p.name for p in cache.iterdir()), ['SHA512SUMS', IMAGE_NAME])
+
+	def test_vm_image_checksum_mismatch_stops_before_boot(self):
+		result = self.vm('--scratch', str(self.scratch), FAKE_BAD_SUM='1')
+
+		self.assertEqual(result.returncode, 1)
+		self.assertFalse(any(c[0] == 'qemu-system-x86_64' for c in result.calls))
+		self.assertIn('VM removed', result.stdout)
+		self.assertEqual(list(self.scratch.iterdir()), [])
+
+	def test_vm_uses_a_local_image_only_with_its_sha512sums(self):
+		folder = self.tmp / 'images'
+		folder.mkdir()
+		(folder / IMAGE_NAME).write_text('not a real image')
+
+		result = self.vm('--scratch', str(self.scratch), '--image', str(folder / IMAGE_NAME))
+		self.assertEqual(result.returncode, 1, 'no SHA512SUMS beside it')
+		self.assertFalse(any(c[0] == 'qemu-system-x86_64' for c in result.calls))
+
+		digest = __import__('hashlib').sha512(b'not a real image').hexdigest()
+		(folder / 'SHA512SUMS').write_text(f'{digest}  {IMAGE_NAME}\n')
+		result = self.vm('--scratch', str(self.scratch), '--image', str(folder / IMAGE_NAME))
+		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+		self.assertFalse(any(c[0] == 'curl' for c in result.calls))
+		self.assertTrue((folder / IMAGE_NAME).exists(), "the caller's image is never removed")
+		self.assertEqual(list(self.scratch.iterdir()), [])
+
+	def test_vm_forwards_ssh_on_loopback_only_and_names_nothing_personal(self):
+		result = self.vm('--scratch', str(self.scratch))
+		qemu = next(c for c in result.calls if c[0] == 'qemu-system-x86_64')
+		self.assertRegex(' '.join(qemu), r'hostfwd=tcp:127\.0\.0\.1:\d+-:22')
+		self.assertNotRegex(' '.join(qemu), r'tap|bridge|vhost')
+		self.assertIn(['ssh-keygen', '-t', 'ed25519', '-N', '', '-C', 'acidtv-vm'], [c[:7] for c in result.calls if c[0] == 'ssh-keygen'])
+		self.assertFalse(any(c[0] == 'sudo' for c in result.calls), 'nothing on the host needs root')
+		self.assertTrue(any('-volid' in c and 'cidata' in c for c in result.calls if c[0] in ('xorriso', 'genisoimage')))
+
+		for call in (c for c in result.calls if c[0] == 'ssh'):
+			self.assertEqual(call[1:3], ['-F', '/dev/null'], "the user's own ssh settings are never read")
+			self.assertIn('tv@127.0.0.1', call)
+			self.assertIn('IdentitiesOnly=yes', call)
+
+		for relpath in ('tests/vm/user-data.in', 'tests/vm/run.sh', 'tests/vm/check.py'):
+			self.assertNoIdentifiers((REPO / relpath).read_text())
+
+	def test_vm_answers_the_installer_by_its_questions_never_with_yes(self):
+		result  = self.vm('--scratch', str(self.scratch), '--drivers')
+		scripts = self.remote_scripts()
+
+		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+		self.assertEqual(self.checks(result), VM_CHECKS + ['PASS drivers-install', 'PASS drivers-remove'])
+		self.assertFalse(any('--yes' in script for script in scripts))
+		installs = [script for script in scripts if 'check.py answer' in script and './install.sh' in script]
+		self.assertEqual(len(installs), 4, 'install, rerun, drivers-install, drivers-remove')
+		self.assertEqual(['--drivers' in script for script in installs], [False, False, True, False])
+
+	def test_vm_with_uefi_uses_a_copy_of_the_firmware_variables(self):
+		firmware = self.tmp / 'ovmf'
+		firmware.mkdir()
+		(firmware / 'OVMF_CODE_4M.fd').write_text('code')
+		(firmware / 'OVMF_VARS_4M.fd').write_text('vars')
+		self.write_record(efi=True, efi_bits=64, secure_boot=False)
+
+		result = self.vm('--scratch', str(self.scratch), '--uefi', ACIDTV_OVMF=str(firmware))
+		qemu   = ' '.join(next(c for c in result.calls if c[0] == 'qemu-system-x86_64'))
+
+		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+		self.assertIn(f'readonly=on,file={firmware}/OVMF_CODE_4M.fd', qemu)
+		self.assertRegex(qemu, r'if=pflash,format=raw,unit=1,file=' + re.escape(str(self.scratch)) + r'/acidtv-vm\.\w{6}/OVMF_VARS\.fd')
+		self.assertEqual((firmware / 'OVMF_VARS_4M.fd').read_text(), 'vars', 'the original is never written')
+		self.assertEqual(list(self.scratch.iterdir()), [])
+
+		result = self.vm('--scratch', str(self.scratch), '--uefi', ACIDTV_OVMF=str(self.tmp / 'none'))
+		self.assertEqual(result.returncode, 1, 'no firmware, no run')
+		self.assertFalse(any(c[0] == 'qemu-system-x86_64' for c in result.calls))
+
+	def test_teardown_removes_nothing_it_did_not_make(self):
+		decoys = [self.scratch / 'other', self.home / 'acidtv-vm.abcdef', self.tmp / 'acidtv-vm.abcdef']
+		for folder in decoys:
+			folder.mkdir()
+			(folder / 'file').write_text('x')
+
+		script = self.tmp / 'teardown.sh'
+		lines  = ['ACIDTV_VM_FUNCTIONS=1', f'. {REPO}/tests/vm/run.sh']
+		for vmdir in ('', '/', str(self.scratch), str(self.scratch / 'other'), str(self.home / 'acidtv-vm.abcdef'), str(self.tmp / 'acidtv-vm.abcdef'), f'{self.scratch}/acidtv-vm.abcdef/../other', f'{self.scratch}/../acidtv-vm.abcdef'):
+			lines.append(f"SCRATCH='{self.scratch}' VMDIR='{vmdir}'; safe_rm \"$VMDIR\" && echo removed '{vmdir}'")
+		script.write_text('\n'.join(lines) + '\n')
+
+		result = self.run_script(script)
+
+		self.assertEqual(result.stdout, '')
+		self.assertEqual([call for call in result.calls if call[0] == 'rm'], [])
+		for folder in decoys:
+			self.assertTrue((folder / 'file').exists(), folder)
+
+		made = self.scratch / 'acidtv-vm.abcdef'
+		made.mkdir()
+		(made / 'disk.qcow2').write_text('x')
+		script.write_text('\n'.join(lines[:2] + [f"SCRATCH='{self.scratch}' VMDIR='{made}'; safe_rm \"$VMDIR\""]) + '\n')
+		self.assertEqual(self.run_script(script).returncode, 0)
+		self.assertFalse(made.exists())
+
+	def test_vm_runner_is_valid(self):
+		self.assertEqual(self.run_script(VM_RUNNER, syntax_only=True).returncode, 0)
+
+
+class VMCheckerTests(SandboxedTestCase):
+	def checker(self, *args: str):
+		"""
+		Run tests/vm/check.py for real
+
+		:param args: its arguments
+		"""
+
+		return self.run_script(VM_CHECKER, *args, interpreter='python3', timeout=30)
+
+	def record_file(self, **override) -> str:
+		"""
+		Write a record the way the VM would hold it, return its path
+
+		:param override: record fields to replace
+		"""
+
+		path = self.tmp / 'platform.json'
+		path.write_text(json.dumps(self.record_for('vm-demo', **{'tier': 'light', 'backend': 'sway', 'efi': False, 'efi_bits': None, 'secure_boot': None, **override})))
+
+		return str(path)
+
+	def test_record_check_passes_a_clean_record(self):
+		result = self.checker('record', self.record_file(), '--tier', 'light', '--virt', 'kvm', '--efi', 'no', '--forbid', '52:54:00:12:34:56', '--forbid', 'acidtv-fake-machine-id')
+
+		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+		self.assertEqual(result.stdout.splitlines(), ['PASS record'])
+
+	def test_record_check_finds_a_leaked_address(self):
+		result = self.checker('record', self.record_file(distro_name='Debian acidtv-fake-leak'), '--tier', 'light', '--virt', 'kvm', '--efi', 'no', '--forbid', 'acidtv-fake-leak')
+
+		self.assertEqual(result.returncode, 1)
+		self.assertIn('FAIL record', result.stdout)
+		self.assertIn('distro_name', result.stdout)
+		self.assertNotIn('acidtv-fake-leak', result.stdout, 'the leaked value itself is not printed again')
+
+	def test_record_check_fails_a_wrong_tier_virt_efi_or_shape(self):
+		for args, override in ((['--tier', 'full'], {}), (['--virt', 'none'], {}), (['--efi', 'yes'], {}), ([], {'extra': 1})):
+			with self.subTest(args, **override):
+				path = self.record_file()
+				if override:
+					Path(path).write_text(json.dumps({**json.loads(Path(path).read_text()), **override}))
+				options = {'--tier': 'light', '--virt': 'kvm', '--efi': 'no', **dict(zip(args[::2], args[1::2]))}
+				result  = self.checker('record', path, *[word for pair in options.items() for word in pair])
+				self.assertEqual(result.returncode, 1)
+				self.assertIn('FAIL record', result.stdout)
+
+	def answer(self, *options: str, installer: str = FAKE_INSTALLER):
+		"""
+		Run check.py answer against a fake installer
+
+		:param options: answer options before --
+		:param installer: the fake installer's shell code
+		"""
+
+		script = self.tmp / 'installer.sh'
+		script.write_text(installer)
+
+		return self.checker('answer', *options, '--', 'sh', str(script))
+
+	def test_answers_each_question_by_its_text(self):
+		result = self.answer('--timeout', '20')
+
+		self.assertEqual(result.returncode, 3, 'the installer\'s own status')
+		self.assertIn('go=y', result.stdout)
+		self.assertIn('retroarch=n', result.stdout)
+		self.assertIn('drivers=n', result.stdout)
+
+		result = self.answer('--timeout', '20', '--drivers')
+		self.assertIn('drivers=y', result.stdout)
+		self.assertIn('retroarch=n', result.stdout, 'never RetroArch, so nothing comes from Flathub')
+
+	def test_an_unknown_question_stops_the_installer(self):
+		result = self.answer('--timeout', '20', installer='printf \'Format the disk? [Y/n] \'\nread -r answer\necho "formatted=$answer"\n')
+
+		self.assertEqual(result.returncode, 1)
+		self.assertIn('unknown question: Format the disk?', result.stdout)
+		self.assertNotIn('formatted=', result.stdout)
+
+	def test_an_installer_that_runs_too_long_is_stopped(self):
+		result = self.answer('--timeout', '1', installer='echo started\nsleep 30\necho finished\n')
+
+		self.assertEqual(result.returncode, 1)
+		self.assertIn('started', result.stdout)
+		self.assertNotIn('finished', result.stdout)
+		self.assertIn('still running after 1 seconds', result.stdout)
+
+	def test_every_question_the_installer_asks_has_an_answer(self):
+		checker   = self.load(VM_CHECKER)
+		installer = (REPO / 'install.sh').read_text()
+		drivers   = (REPO / 'system/xbox-drivers.sh').read_text()
+		asked     = re.findall(r"\bask(?:_no)? '([^']*)'", installer)
+
+		self.assertGreaterEqual(len(asked), 4)
+		for question in asked:
+			self.assertIn(question, checker.QUESTIONS)
+		for question in checker.QUESTIONS:
+			self.assertTrue(question in installer or question in drivers, question)
+		self.assertEqual(checker.QUESTIONS['Install RetroArch and its cores for the retro consoles?'], 'n')
+
+	def test_snapshot_sees_any_change_to_the_paths_the_installer_may_touch(self):
+		root = self.tmp / 'box'
+		for relpath in ('usr/local/lib/acidtv/platform.json', 'tvhome/.config/systemd/user/acidtv.service', 'etc/hostname'):
+			(root / relpath).parent.mkdir(parents=True, exist_ok=True)
+			(root / relpath).write_text('x\n')
+
+		def snapshot():
+			result = self.checker('snapshot', '--root', str(root), '--home', '/tvhome')
+			self.assertEqual(result.returncode, 0, result.stderr)
+			return result.stdout
+
+		before = snapshot()
+		self.assertIn('/usr/local/lib/acidtv/platform.json', before)
+		self.assertIn('/tvhome/.config/systemd/user/acidtv.service', before)
+		self.assertEqual(snapshot(), before)
+
+		(root / 'etc/hostname').write_text('changed by the cloud VM itself\n')
+		self.assertEqual(snapshot(), before, 'only the fixed list counts')
+
+		(root / 'usr/local/lib/acidtv/platform.json').write_text('y\n')
+		changed = snapshot()
+		self.assertNotEqual(changed, before)
+
+		(root / 'tvhome/.config/autostart').mkdir(parents=True)
+		(root / 'tvhome/.config/autostart/acidtv.desktop').write_text('x\n')
+		self.assertNotEqual(snapshot(), changed)
 
 
 if __name__ == '__main__':
