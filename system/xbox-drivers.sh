@@ -1,6 +1,6 @@
 #!/bin/sh
 # acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv)
-# system/xbox-drivers.sh - Xbox controller drivers: xone (USB and wireless dongle) and xpadneo (Bluetooth) fetched by commit, copied root-owned into /usr/src and built with DKMS, without running their install scripts
+# system/xbox-drivers.sh - Xbox controller drivers: xone (USB and wireless dongle) and xpadneo (Bluetooth) fetched by commit, copied root-owned into /usr/src and built with DKMS, without running their install scripts, and their Secure Boot key offered to MOK Manager
 
 ROOT="${ACIDTV_ROOT:-}" # Prefix for the paths this only reads, tests point it at a made-up box. Writes never use it
 XONE_URL='https://github.com/dlundqvist/xone'
@@ -12,6 +12,8 @@ XPADNEO_COMMIT='e8f103a77f777c2c54536dd947969cf228699c13'
 MIN_FREE_MB=500
 STATE=/usr/local/lib/acidtv/xbox-drivers.json # Root-owned, which drivers ACID TV installed, read by the server and by --remove-drivers
 PREREQS='dkms gcc make git curl libarchive-tools bluez'
+KEY_PREREQS='mokutil openssl' # With Secure Boot on: mokutil enrolls the key, openssl lets DKMS make its signing key on a box that has none
+KEYS='/var/lib/shim-signed/mok/MOK.der /var/lib/dkms/mok.pub' # The distribution's DKMS signing key, the first that exists. The script never makes one
 
 # The wireless dongle firmware, copied from xone's install/firmware.sh at XONE_COMMIT: product id, URL, SHA-256 of the extracted file, the file inside the download
 XONE_FIRMWARE='02e6 https://catalog.s.download.windowsupdate.com/d/msdownload/update/driver/drvs/2017/03/2ea9591b-f751-442c-80ce-8f4692cdc67b_6b555a3a288153cf04aec6e03cba360afe2fce34.cab 080ce4091e53a4ef3e5fe29939f51fd91f46d6a88be6d67eb6e99a5723b3a223 FW_ACC_00U.bin
@@ -49,23 +51,26 @@ DISTRO=''      # ID and ID_LIKE of /etc/os-release
 FREE_MB=''     # Free space for /usr/src and the DKMS builds
 TMP=''         # Temp folder of the clones, removed on exit
 FAILED=''      # What did not install, comma separated
+KEY_CERT=''    # The signing key the key step found, empty until it ran
+KEY_IMPORTED=0 # 1 once mokutil --import asked for its enrollment in this run
 
 usage() {
 	echo 'usage: xbox-drivers.sh install [--dry-run] [--virt NAME] [--secure-boot yes|no|unknown] [--distro "ID ID_LIKE"] [--free-mb N]' >&2
+	echo '       xbox-drivers.sh key [--virt NAME] [--secure-boot yes|no|unknown]' >&2
 	exit 2
 }
 
-[ "${1:-}" = install ] || usage
+case "${1:-}" in install|key) COMMAND=$1 ;; *) usage ;; esac
 shift
 
 while [ $# -gt 0 ]; do
-	case "$1" in
-		--dry-run)     DRY_RUN=1 ;;
-		--virt)        [ $# -ge 2 ] || usage; VIRT=$2; shift ;;
-		--secure-boot) [ $# -ge 2 ] || usage; SECURE_BOOT=$2; shift ;;
-		--distro)      [ $# -ge 2 ] || usage; DISTRO=$2; shift ;;
-		--free-mb)     [ $# -ge 2 ] || usage; FREE_MB=$2; shift ;;
-		*)             usage ;;
+	case "$COMMAND $1" in
+		'install --dry-run') DRY_RUN=1 ;;
+		*' --virt')          [ $# -ge 2 ] || usage; VIRT=$2; shift ;;
+		*' --secure-boot')   [ $# -ge 2 ] || usage; SECURE_BOOT=$2; shift ;;
+		'install --distro')  [ $# -ge 2 ] || usage; DISTRO=$2; shift ;;
+		'install --free-mb') [ $# -ge 2 ] || usage; FREE_MB=$2; shift ;;
+		*)                   usage ;;
 	esac
 	shift
 done
@@ -79,65 +84,11 @@ if [ "$(id -u)" = 0 ]; then
 	exit 1
 fi
 
-[ -n "$DISTRO" ] || DISTRO=$(sed -n -e 's/^ID=//p' -e 's/^ID_LIKE=//p' "$ROOT/etc/os-release" 2>/dev/null | tr -d '"'"'" | tr '\n' ' ')
-
-case " $DISTRO " in
-	*' debian '*|*' ubuntu '*) ;;
-	*)
-		echo '  the Xbox drivers are only set up here on Debian or Ubuntu, build them with DKMS yourself:'
-		echo "    xone $XONE_VERSION (USB and the wireless dongle): $XONE_URL at commit $XONE_COMMIT"
-		echo "    xpadneo $XPADNEO_VERSION (Bluetooth): $XPADNEO_URL at commit $XPADNEO_COMMIT"
-		exit 0
-		;;
-esac
-
-[ -n "$FREE_MB" ] || FREE_MB=$(df -Pm /usr/src 2>/dev/null | awk 'NR == 2 { print $4 }')
-
-if [ -n "$FREE_MB" ] && [ "$FREE_MB" -lt "$MIN_FREE_MB" ]; then
-	echo "  only $FREE_MB MB of free space, the Xbox drivers need $MIN_FREE_MB MB to build, skipping them"
-	exit 1
-fi
-
-if [ -n "$DRY_RUN" ]; then
-	echo '  dry run, nothing is changed. The Xbox driver steps:'
-	echo "    sudo apt-get install the running kernel's headers and $PREREQS"
-	echo "    xone $XONE_VERSION: fetch $XONE_URL at commit $XONE_COMMIT, copy it root-owned to /usr/src/xone-$XONE_VERSION, build and install it with DKMS"
-	echo '    xone: place /etc/modprobe.d/xone-blacklist.conf, download the dongle firmware, check its SHA-256 and place /lib/firmware/xone_dongle_<id>.bin'
-	echo "    xpadneo $XPADNEO_VERSION: fetch $XPADNEO_URL at commit $XPADNEO_COMMIT, copy it root-owned to /usr/src/hid-xpadneo-$XPADNEO_VERSION, build and install it with DKMS"
-	echo '    xpadneo: place /etc/modprobe.d/xpadneo.conf and its two udev rules in /etc/udev/rules.d'
-	echo "    record in $STATE which drivers ACID TV installed"
-	exit 0
-fi
-
-KERNEL=$(uname -r)
-
-if ! sudo apt-get install -y "linux-headers-$KERNEL"; then
-	echo "  could not install the kernel headers for $KERNEL (a custom kernel, or no connection), skipping the Xbox drivers"
-	exit 1
-fi
-
-# The headers metapackage lets DKMS build for the next kernel: 6.12.38+deb13-amd64 gives amd64, 7.0.0-48-generic gives generic
-case "$KERNEL" in
-	*-*)
-		FLAVOUR=${KERNEL#*-}
-		case "$FLAVOUR" in [0-9]*-*) FLAVOUR=${FLAVOUR#*-} ;; esac
-		sudo apt-get install -y "linux-headers-$FLAVOUR" || echo "  could not install linux-headers-$FLAVOUR, run the installer again after a kernel update to rebuild the Xbox drivers"
-		;;
-esac
-
-if ! sudo apt-get install -y $PREREQS; then # PREREQS is split into package names
-	echo "  could not install the driver prerequisites ($PREREQS), skipping the Xbox drivers"
-	exit 1
-fi
-
-TMP=$(mktemp -d) || exit 1
-trap 'rm -rf "$TMP"' EXIT
-trap 'exit 1' INT TERM HUP
-
 # State file: {"xone": {"owned": bool, "version": str, "firmware": bool}, "xpadneo": {"owned": bool, "version": str}, "cert": str, "enrolled_by_us": bool}
 # owned: ACID TV installed the driver, and only then touches or removes it. version: the version it last built. firmware: xone's dongle firmware is in place
 # With the state file alone it prints "xone_owned xone_version xone_firmware xpadneo_owned xpadneo_version", - for no version
 # With those five values after it, it prints the new state file, or nothing when there is nothing to change
+# With the key's path and 1 when this run imported it after those, it also sets cert, and enrolled_by_us only for a key ACID TV imported
 STATE_PY='
 import json, re, sys
 
@@ -166,25 +117,41 @@ new = {
 if len(sys.argv) == 2:
 	print(int(new["xone"]["owned"]), new["xone"]["version"] or "-", int(new["xone"]["firmware"]), int(new["xpadneo"]["owned"]), new["xpadneo"]["version"] or "-")
 else:
-	xone_owned, xone_version, xone_firmware, xpadneo_owned, xpadneo_version = sys.argv[2:]
+	xone_owned, xone_version, xone_firmware, xpadneo_owned, xpadneo_version = sys.argv[2:7]
 	new["xone"]    = {"owned": xone_owned == "1", "version": xone_version, "firmware": xone_firmware == "1"}
 	new["xpadneo"] = {"owned": xpadneo_owned == "1", "version": xpadneo_version}
-	if new != old and (old is not None or new["xone"]["owned"] or new["xpadneo"]["owned"]):
+	key = len(sys.argv) == 9
+	if key:
+		cert, imported = sys.argv[7:]
+		new["enrolled_by_us"] = imported == "1" or (new["enrolled_by_us"] and new["cert"] == cert) # Only ever for the key ACID TV asked to enroll
+		new["cert"]           = cert
+	if new != old and (old is not None or new["xone"]["owned"] or new["xpadneo"]["owned"] or key):
 		print(json.dumps(new))
 '
 
-read -r XONE_OWNED XONE_RECORDED XONE_FW XPADNEO_OWNED XPADNEO_RECORDED <<EOF
+# prepare - make the temp folder, removed on exit, and read what the state file says about the drivers
+prepare() {
+	TMP=$(mktemp -d) || return 1
+	trap 'rm -rf "$TMP"' EXIT
+	trap 'exit 1' INT TERM HUP
+	read -r XONE_OWNED XONE_RECORDED XONE_FW XPADNEO_OWNED XPADNEO_RECORDED <<EOF
 $(python3 -I -c "$STATE_PY" "$ROOT$STATE")
 EOF
-[ "${XONE_OWNED:-}" = 1 ] || XONE_OWNED=0
-[ "${XONE_FW:-}" = 1 ] || XONE_FW=0
-[ "${XPADNEO_OWNED:-}" = 1 ] || XPADNEO_OWNED=0
-[ "${XONE_RECORDED:--}" != - ] || XONE_RECORDED=''
-[ "${XPADNEO_RECORDED:--}" != - ] || XPADNEO_RECORDED=''
+	[ "${XONE_OWNED:-}" = 1 ] || XONE_OWNED=0
+	[ "${XONE_FW:-}" = 1 ] || XONE_FW=0
+	[ "${XPADNEO_OWNED:-}" = 1 ] || XPADNEO_OWNED=0
+	[ "${XONE_RECORDED:--}" != - ] || XONE_RECORDED=''
+	[ "${XPADNEO_RECORDED:--}" != - ] || XPADNEO_RECORDED=''
+}
 
-# save_state - write the state file root-owned when it changed
+# save_state - write the state file root-owned when it changed, with the key fields once the key step ran
 save_state() {
-	python3 -I -c "$STATE_PY" "$ROOT$STATE" "$XONE_OWNED" "$XONE_RECORDED" "$XONE_FW" "$XPADNEO_OWNED" "$XPADNEO_RECORDED" > "$TMP/state.json" || return 1
+	if [ -n "$KEY_CERT" ]; then
+		set -- "$KEY_CERT" "$KEY_IMPORTED"
+	else
+		set --
+	fi
+	python3 -I -c "$STATE_PY" "$ROOT$STATE" "$XONE_OWNED" "$XONE_RECORDED" "$XONE_FW" "$XPADNEO_OWNED" "$XPADNEO_RECORDED" "$@" > "$TMP/state.json" || return 1
 	[ ! -s "$TMP/state.json" ] || sudo install -D -o root -g root -m 644 "$TMP/state.json" "$STATE"
 }
 
@@ -200,6 +167,132 @@ set_record() {
 fail() {
 	FAILED="${FAILED:+$FAILED, }$1"
 }
+
+# restart_steps - what to do at the next restart, where MOK Manager asks for the password
+restart_steps() {
+	echo '  Plug in a keyboard for the next restart: a blue screen (MOK Manager) asks for this password, and it gives up after a short wait.'
+	echo '  Pick Enroll MOK, then Continue, then type the password.'
+	if [ -n "$VIRT" ] && [ "$VIRT" != none ]; then
+		echo "  In a VM, enroll the key at the VM's console, and pass the Xbox wireless dongle through to the VM."
+	fi
+}
+
+# secure_boot_key - with Secure Boot on, offer the distribution's DKMS signing key to MOK Manager, at a keyboard only, so the drivers it signs load
+# mokutil asks for the one-time password itself, on the terminal: the script never sees it. It sets only the key fields of the state file
+secure_boot_key() {
+	[ "$SECURE_BOOT" = yes ] || return 0 # No EFI, Secure Boot disabled, or OVMF without keys: nothing to enroll
+	if ! command -v mokutil >/dev/null 2>&1; then
+		sudo apt-get install -y $KEY_PREREQS # KEY_PREREQS is split into package names
+		if ! command -v mokutil >/dev/null 2>&1; then
+			echo '  could not install mokutil, so the Secure Boot key cannot be offered'
+			return 1
+		fi
+	fi
+	cert=''
+	for candidate in $KEYS; do
+		if [ -f "$ROOT$candidate" ]; then
+			cert=$candidate
+			break
+		fi
+	done
+	if [ -z "$cert" ]; then
+		echo '  Secure Boot is on but no signing key was found, so the drivers will not load'
+		return 1
+	fi
+	answer=$(mokutil --test-key "$cert" 2>/dev/null)
+	case "$answer" in
+		*'already in the enrollment request'*)
+			echo '  The Secure Boot key is waiting to be enrolled at the next restart.'
+			restart_steps
+			;;
+		*'is already enrolled'*) ;;
+		*'is not enrolled'*)
+			if [ ! -t 0 ]; then # mokutil asks on stdin, stdout may be a log
+				echo '  Run ./install.sh --xbox-drivers again at a keyboard to enroll the Secure Boot key'
+			else
+				echo '  Secure Boot is on. Choose a one-time password now; you type it once more at the next restart.'
+				restart_steps
+				if ! sudo mokutil --import "$cert"; then
+					echo '  the Secure Boot key was not enrolled, run ./install.sh --xbox-drivers again to retry'
+					return 1
+				fi
+				KEY_IMPORTED=1
+				echo '  Restart to enroll the Secure Boot key, the Xbox drivers load after that.'
+			fi
+			;;
+		*)
+			echo "  mokutil could not check the Secure Boot key $cert"
+			return 1
+			;;
+	esac
+	KEY_CERT=$cert
+	if ! save_state; then
+		echo "  could not write $STATE"
+		return 1
+	fi
+}
+
+if [ "$COMMAND" = key ]; then
+	[ "$SECURE_BOOT" = yes ] || exit 0
+	prepare || exit 1
+	secure_boot_key
+	exit
+fi
+
+[ -n "$DISTRO" ] || DISTRO=$(sed -n -e 's/^ID=//p' -e 's/^ID_LIKE=//p' "$ROOT/etc/os-release" 2>/dev/null | tr -d '"'"'" | tr '\n' ' ')
+
+case " $DISTRO " in
+	*' debian '*|*' ubuntu '*) ;;
+	*)
+		echo '  the Xbox drivers are only set up here on Debian or Ubuntu, build them with DKMS yourself:'
+		echo "    xone $XONE_VERSION (USB and the wireless dongle): $XONE_URL at commit $XONE_COMMIT"
+		echo "    xpadneo $XPADNEO_VERSION (Bluetooth): $XPADNEO_URL at commit $XPADNEO_COMMIT"
+		exit 0
+		;;
+esac
+
+[ "$SECURE_BOOT" != yes ] || PREREQS="$PREREQS $KEY_PREREQS"
+[ -n "$FREE_MB" ] || FREE_MB=$(df -Pm /usr/src 2>/dev/null | awk 'NR == 2 { print $4 }')
+
+if [ -n "$FREE_MB" ] && [ "$FREE_MB" -lt "$MIN_FREE_MB" ]; then
+	echo "  only $FREE_MB MB of free space, the Xbox drivers need $MIN_FREE_MB MB to build, skipping them"
+	exit 1
+fi
+
+if [ -n "$DRY_RUN" ]; then
+	echo '  dry run, nothing is changed. The Xbox driver steps:'
+	echo "    sudo apt-get install the running kernel's headers and $PREREQS"
+	echo "    xone $XONE_VERSION: fetch $XONE_URL at commit $XONE_COMMIT, copy it root-owned to /usr/src/xone-$XONE_VERSION, build and install it with DKMS"
+	echo '    xone: place /etc/modprobe.d/xone-blacklist.conf, download the dongle firmware, check its SHA-256 and place /lib/firmware/xone_dongle_<id>.bin'
+	echo "    xpadneo $XPADNEO_VERSION: fetch $XPADNEO_URL at commit $XPADNEO_COMMIT, copy it root-owned to /usr/src/hid-xpadneo-$XPADNEO_VERSION, build and install it with DKMS"
+	echo '    xpadneo: place /etc/modprobe.d/xpadneo.conf and its two udev rules in /etc/udev/rules.d'
+	echo "    record in $STATE which drivers ACID TV installed"
+	[ "$SECURE_BOOT" != yes ] || echo '    Secure Boot is on: offer the DKMS signing key for enrollment with mokutil --import, at a keyboard only'
+	exit 0
+fi
+
+KERNEL=$(uname -r)
+
+if ! sudo apt-get install -y "linux-headers-$KERNEL"; then
+	echo "  could not install the kernel headers for $KERNEL (a custom kernel, or no connection), skipping the Xbox drivers"
+	exit 1
+fi
+
+# The headers metapackage lets DKMS build for the next kernel: 6.12.38+deb13-amd64 gives amd64, 7.0.0-48-generic gives generic
+case "$KERNEL" in
+	*-*)
+		FLAVOUR=${KERNEL#*-}
+		case "$FLAVOUR" in [0-9]*-*) FLAVOUR=${FLAVOUR#*-} ;; esac
+		sudo apt-get install -y "linux-headers-$FLAVOUR" || echo "  could not install linux-headers-$FLAVOUR, run the installer again after a kernel update to rebuild the Xbox drivers"
+		;;
+esac
+
+if ! sudo apt-get install -y $PREREQS; then # PREREQS is split into package names
+	echo "  could not install the driver prerequisites ($PREREQS), skipping the Xbox drivers"
+	exit 1
+fi
+
+prepare || exit 1
 
 # listed <module> - print every version DKMS lists for the module, in any state, for any kernel: xone/0.5.8, ... from dkms 3, xone, 0.5.8, ... or xone, 0.5.8: added from dkms 2
 listed() {
@@ -439,6 +532,8 @@ if ! save_state; then
 	echo "  could not write $STATE"
 	fail 'the driver state file'
 fi
+
+secure_boot_key || fail 'the Secure Boot key'
 
 if [ -n "$FAILED" ]; then
 	echo "  not installed: $FAILED"

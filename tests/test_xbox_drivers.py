@@ -1,5 +1,5 @@
 # acidtv - Developed by acidvegas in Python (https://github.com/acidvegas/acidtv)
-# tests/test_xbox_drivers.py - system/xbox-drivers.sh against fake git, dkms, apt-get, sudo, curl, bsdtar and uname
+# tests/test_xbox_drivers.py - system/xbox-drivers.sh against fake git, dkms, apt-get, sudo, curl, bsdtar, uname and mokutil
 
 import hashlib
 import io
@@ -21,6 +21,13 @@ XONE_DIR       = '/usr/src/xone-0.5.8'
 XPADNEO_DIR    = '/usr/src/hid-xpadneo-v0.10.5'
 KERNEL         = '7.0.0-48-generic'
 DONGLES        = ('02e6', '02fe', '02f9', '091e')
+DKMS_KEY       = '/var/lib/dkms/mok.pub'
+SHIM_KEY       = '/var/lib/shim-signed/mok/MOK.der'
+KEY_NOTES      = ( # Printed before mokutil asks for its password, verbatim
+	'Secure Boot is on. Choose a one-time password now; you type it once more at the next restart.',
+	'Plug in a keyboard for the next restart: a blue screen (MOK Manager) asks for this password, and it gives up after a short wait.',
+	'Pick Enroll MOK, then Continue, then type the password.',
+)
 SUDO_ALLOWED   = {'apt-get', 'mkdir', 'rm', 'tar', 'sed', 'install', 'dkms', 'udevadm', 'mokutil'}
 PLACED_ETC     = { # Where each config file lands, and the file of the root-owned copy it comes from
 	'/etc/modprobe.d/xone-blacklist.conf'               : f'{XONE_DIR}/install/modprobe.conf',
@@ -92,6 +99,8 @@ case "$1" in
 		done ;;
 	dkms)
 		[ "$2 $4" = "${FAKE_DKMS_FAIL:-}" ] && exit 1 ;;
+	mokutil)
+		[ -n "${FAKE_IMPORT_FAIL:-}" ] && exit 1 ;;
 	tar)
 		cat > "$FAKE_OUT/tar$(printf %s "$last" | tr / _)"
 		echo @@SUDO@@
@@ -118,10 +127,11 @@ while [ $# -gt 1 ]; do
 	shift
 done
 cp "${FAKE_BIN_FILE:-$archive}" "$folder/$1"'''
+MOKUTIL_FAKE = '[ "$1" = --test-key ] && echo "$2 ${FAKE_KEY_STATE:-is already enrolled}"\nexit 0'
 
 
 class XboxDriverTests(SandboxedTestCase):
-	'''system/xbox-drivers.sh install: pinned commits, root-owned copies, DKMS, the dongle firmware and the state file'''
+	'''system/xbox-drivers.sh install and key: pinned commits, root-owned copies, DKMS, the dongle firmware, the Secure Boot key and the state file'''
 
 	def setUp(self):
 		super().setUp()
@@ -130,7 +140,7 @@ class XboxDriverTests(SandboxedTestCase):
 			(self.src / relative).parent.mkdir(parents=True, exist_ok=True)
 			(self.src / relative).write_text(text)
 		self.cab = self.write('a cabinet file')
-		for name, body in (('git', GIT_FAKE), ('dkms', DKMS_FAKE), ('sudo', SUDO_FAKE), ('uname', UNAME_FAKE), ('curl', CURL_FAKE), ('bsdtar', BSDTAR_FAKE)):
+		for name, body in (('git', GIT_FAKE), ('dkms', DKMS_FAKE), ('sudo', SUDO_FAKE), ('uname', UNAME_FAKE), ('curl', CURL_FAKE), ('bsdtar', BSDTAR_FAKE), ('mokutil', MOKUTIL_FAKE)):
 			self.shell_fake(name, body)
 
 	def write(self, text: str, name: str | None = None):
@@ -158,18 +168,41 @@ class XboxDriverTests(SandboxedTestCase):
 		path.parent.mkdir(parents=True, exist_ok=True)
 		path.write_text(text)
 
-	def drivers(self, *args: str, script=SCRIPT, **env: str):
+	def drivers(self, *args: str, script=SCRIPT, tty: bool = False, **env: str):
 		'''
 		Run install on a Debian box without Secure Boot, outside a VM, with room to spare, then args, and return the ScriptResult
 
 		:param args: more arguments, a later flag wins over the defaults
 		:param script: the script, a test's own copy when given
+		:param tty: give it a terminal on stdin
 		:param env: variables added to its environment
 		'''
 
 		env = {'ACIDTV_ROOT': str(self.root), 'FAKE_SRC': str(self.src), 'FAKE_CURL_FILE': str(self.cab), **env}
 
-		return self.run_script(script, 'install', '--distro', 'debian', '--secure-boot', 'no', '--virt', 'none', '--free-mb', '5000', *args, env=env)
+		return self.run_script(script, 'install', '--distro', 'debian', '--secure-boot', 'no', '--virt', 'none', '--free-mb', '5000', *args, env=env, tty=tty)
+
+	def key(self, secure_boot: str = 'no', virt: str = 'none', tty: bool = False, without: tuple[str, ...] = (), **env: str):
+		'''
+		Run the key subcommand and return the ScriptResult, the fake mokutil answers --test-key with $FAKE_KEY_STATE
+
+		:param secure_boot: yes, no or unknown
+		:param virt: systemd-detect-virt's answer
+		:param tty: give it a terminal on stdin, stdout stays a pipe
+		:param without: commands left off its PATH
+		:param env: variables added to its environment
+		'''
+
+		return self.run_script(SCRIPT, 'key', '--secure-boot', secure_boot, '--virt', virt, env={'ACIDTV_ROOT': str(self.root), **env}, tty=tty, without=without)
+
+	def imports(self, result) -> list[list[str]]:
+		'''
+		Return the mokutil --import calls
+
+		:param result: the ScriptResult
+		'''
+
+		return [call for call in result.calls if '--import' in call]
 
 	def with_hashes(self, digest: str):
 		'''
@@ -254,6 +287,9 @@ class XboxDriverTests(SandboxedTestCase):
 		for text in (XONE_COMMIT, XPADNEO_COMMIT, XONE_DIR, XPADNEO_DIR):
 			self.assertIn(text, result.stdout)
 		self.assertEqual(result.returncode, 0)
+		self.assertEqual(result.calls, [])
+		result = self.drivers('--dry-run', '--secure-boot', 'yes')
+		self.assertIn('mokutil --import', result.stdout)
 		self.assertEqual(result.calls, [])
 
 	def test_installs_both_by_commit_through_dkms(self):
@@ -508,7 +544,7 @@ class XboxDriverTests(SandboxedTestCase):
 		self.assertEqual([c for c in result.calls if c[0] != 'id'], [])
 
 	def test_bad_arguments_are_usage_errors(self):
-		for args in ((), ('remove',), ('install', '--secure-boot', 'maybe'), ('install', '--free-mb', 'lots'), ('install', '--virt')):
+		for args in ((), ('remove',), ('install', '--secure-boot', 'maybe'), ('install', '--free-mb', 'lots'), ('install', '--virt'), ('key', '--secure-boot', 'maybe'), ('key', '--virt'), ('key', '--dry-run'), ('key', '--distro', 'debian'), ('key', '--free-mb', '5000')):
 			result = self.run_script(SCRIPT, *args, env={'ACIDTV_ROOT': str(self.root)})
 			self.assertEqual(result.returncode, 2, args)
 			self.assertEqual(result.calls, [])
@@ -636,6 +672,144 @@ class XboxDriverTests(SandboxedTestCase):
 		result = self.drivers(FAKE_FETCH_FAIL=XONE_URL, FAKE_HEAD_XPADNEO='0' * 40)
 		self.assertEqual(result.returncode, 1)
 		self.assertFalse(any(c[-1] == STATE for c in result.calls))
+
+	def test_secure_boot_off_skips_the_key(self):
+		self.put(DKMS_KEY)
+		self.assertFalse(any('mokutil' in c for c in self.drivers().calls))
+		for secure_boot in ('no', 'unknown'):
+			result = self.key(secure_boot=secure_boot, tty=True, FAKE_KEY_STATE='is not enrolled')
+			self.assertEqual((result.returncode, result.stdout, result.calls), (0, '', []), secure_boot)
+
+	def test_secure_boot_adds_mokutil_and_openssl_to_the_prerequisites(self):
+		self.assertIn(['sudo', 'apt-get', 'install', '-y', 'dkms', 'gcc', 'make', 'git', 'curl', 'libarchive-tools', 'bluez', 'mokutil', 'openssl'], self.drivers('--secure-boot', 'yes').calls)
+
+	def test_mokutil_and_openssl_are_installed_when_missing(self):
+		result = self.key(secure_boot='yes', without=('mokutil',))
+		self.assertIn(['sudo', 'apt-get', 'install', '-y', 'mokutil', 'openssl'], result.calls)
+		self.assertEqual(self.key(secure_boot='yes').calls.count(['sudo', 'apt-get', 'install', '-y', 'mokutil', 'openssl']), 0)
+
+	def test_key_is_imported_with_no_password_argument(self):
+		self.put('var/lib/dkms/mok.pub')
+		result = self.key(secure_boot='yes', tty=True, FAKE_KEY_STATE='is not enrolled')
+		self.assertEqual(result.returncode, 0, result.stdout)
+		self.assertIn(['mokutil', '--test-key', DKMS_KEY], result.calls)
+		self.assertEqual([c for c in result.calls if '--import' in c], [['sudo', 'mokutil', '--import', '/var/lib/dkms/mok.pub']])
+		self.assertIn('plug in a keyboard for the next restart', result.stdout.lower())
+		for note in KEY_NOTES:
+			self.assertIn(note, result.stdout)
+		self.assertLess(result.stdout.index(KEY_NOTES[0]), result.stdout.index('@@SUDO@@')) # The notes come before mokutil asks
+		self.assertTrue(json.loads(result.saved('/usr/local/lib/acidtv/xbox-drivers.json'))['enrolled_by_us'])
+
+	def test_no_terminal_never_prompts_and_says_how(self):
+		self.put('var/lib/dkms/mok.pub')
+		result = self.key(secure_boot='yes', tty=False, FAKE_KEY_STATE='is not enrolled')
+		self.assertFalse(any('--import' in c for c in result.calls))
+		self.assertIn('again at a keyboard', result.stdout); self.assertEqual(result.returncode, 0)
+		self.assertIn('Run ./install.sh --xbox-drivers again at a keyboard to enroll the Secure Boot key', result.stdout)
+		self.assertNotIn(KEY_NOTES[0], result.stdout)
+		self.assertFalse(self.saved_state(result)['enrolled_by_us'])
+
+	def test_vm_note(self):
+		self.put('var/lib/dkms/mok.pub')
+		self.assertIn("VM's console", self.key(secure_boot='yes', tty=True, virt='kvm', FAKE_KEY_STATE='is not enrolled').stdout)
+		self.assertNotIn("VM's console", self.key(secure_boot='yes', tty=True, virt='none', FAKE_KEY_STATE='is not enrolled').stdout)
+
+	def test_script_never_weakens_secure_boot_or_handles_the_password(self):
+		text = (REPO / 'system/xbox-drivers.sh').read_text()
+		for bad in ('--disable-validation', '--root-pw', '--hash-file', '--password', '--generate-hash', '--simple-hash', 'Secure Boot off', 'disable Secure Boot'):
+			self.assertNotIn(bad, text)
+
+	def test_shim_key_is_preferred(self):
+		self.put(SHIM_KEY)
+		self.put(DKMS_KEY)
+		result = self.key(secure_boot='yes', tty=True, FAKE_KEY_STATE='is not enrolled')
+		self.assertIn(['mokutil', '--test-key', SHIM_KEY], result.calls)
+		self.assertEqual(self.imports(result), [['sudo', 'mokutil', '--import', SHIM_KEY]])
+		self.assertEqual(self.saved_state(result)['cert'], SHIM_KEY)
+
+	def test_enrolled_key_needs_nothing(self):
+		self.put(DKMS_KEY)
+		self.put_state(cert=DKMS_KEY)
+		result = self.key(secure_boot='yes', tty=True, FAKE_KEY_STATE='is already enrolled')
+		self.assertEqual((result.returncode, result.stdout), (0, ''))
+		self.assertEqual(self.imports(result), [])
+		self.assertEqual([c for c in result.calls if c[0] == 'sudo'], []) # The record already names the key
+
+	def test_pending_request_repeats_the_restart_steps(self):
+		self.put(DKMS_KEY)
+		result = self.key(secure_boot='yes', tty=True, FAKE_KEY_STATE='is already in the enrollment request')
+		self.assertEqual(result.returncode, 0)
+		self.assertEqual(self.imports(result), [])
+		self.assertIn('Enroll MOK', result.stdout)
+		self.assertIn(KEY_NOTES[1], result.stdout)
+
+	def test_rerun_offers_the_key_again(self):
+		self.put(DKMS_KEY)
+		self.put_state(cert=DKMS_KEY)
+		result = self.key(secure_boot='yes', tty=True, FAKE_KEY_STATE='is not enrolled')
+		self.assertEqual(self.imports(result), [['sudo', 'mokutil', '--import', DKMS_KEY]])
+
+	def test_install_ends_by_offering_the_key(self):
+		self.put(DKMS_KEY)
+		self.put_state(cert=DKMS_KEY)
+		self.put_firmware()
+		self.put_configs()
+		result = self.drivers('--secure-boot', 'yes', tty=True, FAKE_KEY_STATE='is not enrolled', FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: installed\nhid-xpadneo/v0.10.5, {KERNEL}, x86_64: installed')
+		self.assertEqual(result.returncode, 0, result.stdout)
+		self.assertEqual(self.imports(result), [['sudo', 'mokutil', '--import', DKMS_KEY]])
+		self.assertEqual(self.saved_state(result), state('0.5.8', 'v0.10.5', cert=DKMS_KEY, enrolled_by_us=True))
+
+	def test_install_after_a_build_records_the_drivers_and_the_key(self):
+		self.put(DKMS_KEY)
+		self.put_firmware()
+		result = self.drivers('--secure-boot', 'yes', tty=True, FAKE_KEY_STATE='is not enrolled')
+		self.assertEqual(result.returncode, 0, result.stdout)
+		last_dkms = max(i for i, c in enumerate(result.calls) if c[:2] == ['sudo', 'dkms'])
+		self.assertGreater(result.calls.index(['sudo', 'mokutil', '--import', DKMS_KEY]), last_dkms)
+		self.assertEqual(self.saved_state(result), state('0.5.8', 'v0.10.5', cert=DKMS_KEY, enrolled_by_us=True))
+
+	def test_no_key_found_says_so(self):
+		result = self.key(secure_boot='yes', tty=True, FAKE_KEY_STATE='is not enrolled')
+		self.assertEqual(result.returncode, 1)
+		self.assertIn('Secure Boot is on but no signing key was found, so the drivers will not load', result.stdout)
+		self.assertIn('no signing key', result.stdout)
+		self.assertFalse([c for c in result.calls if c[0] in ('sudo', 'openssl')]) # Never makes a key
+		self.put_firmware()
+		result = self.drivers('--secure-boot', 'yes', tty=True)
+		self.assertEqual(result.returncode, 1)
+		self.assertIn('not installed: the Secure Boot key', result.stdout)
+
+	def test_key_changes_only_the_key_fields(self):
+		self.put(DKMS_KEY)
+		result = self.key(secure_boot='yes', tty=True, FAKE_KEY_STATE='is not enrolled')
+		self.assertEqual(self.saved_state(result), state(None, None, cert=DKMS_KEY, enrolled_by_us=True)) # No state file: neither driver is claimed
+		self.put_state(xone='0.5.7', xpadneo=None, firmware=False)
+		result = self.key(secure_boot='yes', tty=True, FAKE_KEY_STATE='is not enrolled')
+		self.assertEqual(self.saved_state(result), state('0.5.7', None, False, cert=DKMS_KEY, enrolled_by_us=True))
+		self.assertFalse([c for c in result.calls if c[0] in ('git', 'dkms') or c[:2] == ['sudo', 'dkms']])
+
+	def test_failed_import_is_not_recorded(self):
+		self.put(DKMS_KEY)
+		result = self.key(secure_boot='yes', tty=True, FAKE_KEY_STATE='is not enrolled', FAKE_IMPORT_FAIL='1')
+		self.assertEqual(result.returncode, 1)
+		self.assertIn('not enrolled', result.stdout)
+		self.assertFalse(any(c[-1] == STATE for c in result.calls))
+
+	def test_enrolled_by_us_follows_the_key(self):
+		self.put(DKMS_KEY)
+		self.put_state(cert=DKMS_KEY, enrolled_by_us=True)
+		result = self.key(secure_boot='yes', FAKE_KEY_STATE='is already enrolled')
+		self.assertFalse(any(c[-1] == STATE for c in result.calls)) # Still the key ACID TV enrolled
+		self.put_state(cert=SHIM_KEY, enrolled_by_us=True)
+		result = self.key(secure_boot='yes', FAKE_KEY_STATE='is already enrolled')
+		self.assertEqual(self.saved_state(result), state('0.5.8', 'v0.10.5', cert=DKMS_KEY, enrolled_by_us=False)) # Another key, which ACID TV did not enroll
+
+	def test_unexpected_mokutil_answer_fails_without_importing(self):
+		self.put(DKMS_KEY)
+		result = self.key(secure_boot='yes', tty=True, FAKE_KEY_STATE='failed to read the key')
+		self.assertEqual(result.returncode, 1)
+		self.assertIn('mokutil could not check the Secure Boot key', result.stdout)
+		self.assertEqual(self.imports(result), [])
 
 
 def state(xone: str | None, xpadneo: str | None, firmware: bool = True, cert: str = '', enrolled_by_us: bool = False) -> dict:
