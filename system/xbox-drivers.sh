@@ -324,6 +324,26 @@ firmware() {
 	return $status
 }
 
+# retire <name> <module> <version> <recorded> - once <version> is installed, remove the older version ACID TV recorded and only then record <version>
+# Only that exact version is removed. While it cannot be, it stays recorded, so the next run still knows it as ours and tries again
+retire() {
+	if [ -n "$4" ] && [ "$4" != "$3" ]; then
+		removed=1
+		if listed "$2" | grep -qxF "$4"; then # Not listed any more when it was removed by hand
+			sudo dkms remove -m "$2" -v "$4" --all || removed=''
+		fi
+		[ -z "$removed" ] || sudo rm -rf "/usr/src/$2-$4" || removed=''
+		if [ -z "$removed" ]; then
+			echo "  could not remove $1 $4 after installing $3, the next run tries again"
+			set_record "$1" 1 "$4"
+			fail "removing $1 $4"
+			return 1
+		fi
+		echo "  removed $1 $4, replaced by $3"
+	fi
+	set_record "$1" 1 "$3"
+}
+
 # driver <name> <module> <version> <url> <commit> <tree> - install or repair one driver ACID TV owns, set RESULT to installed, foreign or failed
 driver() {
 	name=$1 module=$2 version=$3 url=$4 commit=$5 tree=$6
@@ -353,7 +373,7 @@ driver() {
 	if [ "$owned" = 1 ] && installed_here "$module" "$version"; then
 		echo "  $name $version is already installed"
 		configs_present "$module" || place_configs "$module" "$version" || { echo "  could not place the $name config files"; return 1; }
-		set_record "$name" 1 "$version"
+		retire "$name" "$module" "$version" "$recorded"
 		RESULT=installed
 		return 0
 	fi
@@ -387,16 +407,7 @@ driver() {
 		echo "  DKMS could not build $name for $KERNEL, skipping $name"
 		return 1
 	fi
-	set_record "$name" 1 "$version"
-	# After an upgrade, only the exact version ACID TV recorded is removed, so a later run does not take it for someone else's
-	if [ -n "$recorded" ] && [ "$recorded" != "$version" ]; then
-		if sudo dkms remove -m "$module" -v "$recorded" --all && sudo rm -rf "/usr/src/$module-$recorded"; then
-			echo "  removed $name $recorded, replaced by $version"
-		else
-			echo "  could not remove $name $recorded, the next run leaves $name alone until it is removed: sudo dkms remove -m $module -v $recorded --all"
-			fail "removing $name $recorded"
-		fi
-	fi
+	retire "$name" "$module" "$version" "$recorded"
 	# Placed after the build, so a failed build never leaves xpad blacklisted with nothing in its place
 	if ! place_configs "$module" "$version"; then
 		echo "  could not place the $name config files"

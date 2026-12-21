@@ -592,6 +592,33 @@ class XboxDriverTests(SandboxedTestCase):
 		self.assertFalse(any(c[:3] == ['sudo', 'dkms', 'remove'] or c[-1] == '/usr/src/xone-0.5.7' for c in result.calls))
 		self.assertFalse(any(c[-1] == STATE for c in result.calls)) # The record stays owned at 0.5.7
 
+	def test_failed_removal_of_the_old_version_is_retried_on_the_next_run(self):
+		self.put_state(xone='0.5.7')
+		self.put_firmware()
+		self.put_configs()
+		first = self.drivers(FAKE_DKMS_STATUS=f'xone/0.5.7, {KERNEL}, x86_64: installed\nhid-xpadneo/v0.10.5, {KERNEL}, x86_64: installed', FAKE_DKMS_FAIL='remove xone')
+		self.assertEqual(first.returncode, 1)
+		self.assertIn('not installed: removing xone 0.5.7', first.stdout)
+		self.assertIn(['sudo', 'dkms', 'install', '-m', 'xone', '-v', '0.5.8', '-k', KERNEL], first.calls)
+		self.assertFalse(any(c[-1] == STATE for c in first.calls)) # Still recorded at 0.5.7, the version left to remove
+
+		second = self.drivers(FAKE_DKMS_STATUS=f'xone/0.5.7, {KERNEL}, x86_64: built\nxone/0.5.8, {KERNEL}, x86_64: installed\nhid-xpadneo/v0.10.5, {KERNEL}, x86_64: installed')
+		self.assertEqual(second.returncode, 0, second.stdout)
+		self.assertNotIn('not by ACID TV', second.stdout)
+		self.assertFalse([c for c in second.calls if c[0] == 'git'])
+		self.assertIn(['sudo', 'dkms', 'remove', '-m', 'xone', '-v', '0.5.7', '--all'], second.calls)
+		self.assertIn(['sudo', 'rm', '-rf', '/usr/src/xone-0.5.7'], second.calls)
+		self.assertEqual(self.saved_state(second)['xone'], {'owned': True, 'version': '0.5.8', 'firmware': True})
+
+	def test_old_version_already_gone_is_not_removed_again(self):
+		self.put_state(xone='0.5.7')
+		self.put_firmware()
+		self.put_configs()
+		result = self.drivers(FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: installed\nhid-xpadneo/v0.10.5, {KERNEL}, x86_64: installed')
+		self.assertEqual(result.returncode, 0, result.stdout)
+		self.assertFalse(any(c[:3] == ['sudo', 'dkms', 'remove'] for c in result.calls))
+		self.assertEqual(self.saved_state(result)['xone'], {'owned': True, 'version': '0.5.8', 'firmware': True})
+
 	def test_only_the_recorded_version_is_removed(self):
 		self.put_state(xone='0.5.7')
 		self.put_firmware()
