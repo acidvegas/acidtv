@@ -3,6 +3,7 @@
 # system/xbox-drivers.sh - Xbox controller drivers: xone (USB and wireless dongle) and xpadneo (Bluetooth) fetched by commit, copied root-owned into /usr/src and built with DKMS, without running their install scripts, their Secure Boot key offered to MOK Manager, and taken out again by remove
 
 ROOT="${ACIDTV_ROOT:-}" # Prefix for the paths this only reads, tests point it at a made-up box. Writes never use it
+PATH="$PATH:$ROOT/usr/sbin:$ROOT/sbin" # dkms lives in /usr/sbin, which Debian leaves off a user's PATH: unfound, DKMS would look empty
 XONE_URL='https://github.com/dlundqvist/xone'
 XONE_VERSION='0.5.8' # DKMS version, xone's install.sh drops the v of its tag
 XONE_COMMIT='f2aa9fe01103d7600553b505b298ff0bd47ff280'

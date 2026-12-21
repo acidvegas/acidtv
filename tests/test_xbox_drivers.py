@@ -894,6 +894,20 @@ class XboxDriverTests(SandboxedTestCase):
 		self.assertIn('removed xpadneo v0.10.5', result.stdout)
 		self.assertIn("Restart to use the kernel's own xpad driver again.", result.stdout)
 
+	def test_dkms_is_found_in_sbin_off_the_users_path(self):
+		# Debian leaves /usr/sbin, where dkms lives, off a user's PATH: unfound, DKMS looked empty and remove left it broken
+		sbin = self.root / 'usr/sbin'
+		sbin.mkdir(parents=True)
+		(self.bin / 'dkms').rename(sbin / 'dkms')
+		self.put_state()
+		result = self.remove(FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: installed\nhid-xpadneo/v0.10.5, {KERNEL}, x86_64: installed')
+		calls  = result.calls
+		self.assertEqual(result.returncode, 0, result.stdout)
+		self.assertIn(['dkms', 'status', '-m', 'xone'], calls)
+		for module, version in (('xone', '0.5.8'), ('hid-xpadneo', 'v0.10.5')):
+			remove = calls.index(['sudo', 'dkms', 'remove', '-m', module, '-v', version, '--all'])
+			self.assertLess(remove, calls.index(['sudo', 'rm', '-rf', f'/usr/src/{module}-{version}']))
+
 	def test_remove_deletes_the_blacklist_so_xpad_works_again(self):
 		self.put_state(xpadneo=None)
 		calls = self.remove(FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: installed').calls
