@@ -84,6 +84,15 @@ case "$url" in
 		;;
 esac
 ''' # Writes an image, and a SHA512SUMS that matches it unless FAKE_BAD_SUM is set
+QEMU_IMG = '''
+[ "$1" = info ] || exit 0
+for arg in "$@"; do file=$arg; done
+if [ -n "${FAKE_BACKING:-}" ]; then
+	printf '{"filename": "%s", "format": "qcow2", "backing-filename": "%s", "full-backing-filename": "%s"}\\n' "$file" "$FAKE_BACKING" "$FAKE_BACKING"
+else
+	printf '{"filename": "%s", "format": "qcow2", "virtual-size": 3221225472}\\n' "$file"
+fi
+''' # Describes an image that stands alone, or one with the backing file FAKE_BACKING
 SSH_KEYGEN = '''
 key=
 previous=
@@ -395,6 +404,7 @@ class VMHarnessTests(SandboxedTestCase):
 		self.kvm.touch()
 		(self.tmp / 'out/allowed').touch()
 		self.shell_fake('qemu-system-x86_64', QEMU)
+		self.shell_fake('qemu-img', QEMU_IMG)
 		self.shell_fake('curl', CURL)
 		self.shell_fake('ssh-keygen', SSH_KEYGEN)
 		self.shell_fake('git', VM_GIT)
@@ -561,6 +571,26 @@ class VMHarnessTests(SandboxedTestCase):
 		result = self.vm('--scratch', str(self.scratch), FAKE_BAD_SUM='1')
 
 		self.assertEqual(result.returncode, 1)
+		self.assertFalse(any(c[0] == 'qemu-system-x86_64' for c in result.calls))
+		self.assertIn('VM removed', result.stdout)
+		self.assertEqual(list(self.scratch.iterdir()), [])
+
+	def test_vm_checks_the_image_has_no_backing_file_before_use(self):
+		result = self.vm('--scratch', str(self.scratch))
+		images = [c for c in result.calls if c[0] == 'qemu-img']
+
+		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+		self.assertEqual(images[0][:4], ['qemu-img', 'info', '-U', '--output=json'])
+		self.assertEqual(images[1][:2], ['qemu-img', 'create'])
+		self.assertEqual(images[0][-1], images[1][images[1].index('-b') + 1], 'the image the overlay is made over')
+
+	def test_vm_refuses_an_image_with_a_backing_file(self):
+		# A backing file would hand a file of the host, such as an SSH key, to the VM
+		result = self.vm('--scratch', str(self.scratch), FAKE_BACKING='/home/someone/.ssh/id_ed25519')
+
+		self.assertEqual(result.returncode, 1)
+		self.assertIn('backing file', result.stderr)
+		self.assertFalse(any(c[:2] == ['qemu-img', 'create'] for c in result.calls))
 		self.assertFalse(any(c[0] == 'qemu-system-x86_64' for c in result.calls))
 		self.assertIn('VM removed', result.stdout)
 		self.assertEqual(list(self.scratch.iterdir()), [])

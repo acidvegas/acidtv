@@ -379,6 +379,18 @@ else
 	fi
 fi
 
+# The image must stand alone: a backing file would hand a file of the host, such as an SSH key, to the VM
+info=$(qemu-img info -U --output=json "$BASE") || die "qemu-img cannot read $IMAGE_NAME"
+printf '%s\n' "$info" | python3 -I -c '
+import json, sys
+try:
+	info = json.load(sys.stdin)
+except ValueError:
+	sys.exit("run.sh: cannot read what qemu-img says about the image")
+if not isinstance(info, dict) or any("backing" in key for key in info):
+	sys.exit("run.sh: the image names a backing file, a file of the host the VM could read")
+' || die "refusing $IMAGE_NAME"
+
 # The overlay disk over the image, a per-run SSH key, the seed ISO cloud-init reads (volume label cidata)
 qemu-img create -q -f qcow2 -F qcow2 -b "$BASE" "$VMDIR/disk.qcow2" 16G || die 'cannot make the overlay disk'
 ssh-keygen -t ed25519 -N '' -C acidtv-vm -f "$VMDIR/key" -q || die 'cannot make the SSH key'
