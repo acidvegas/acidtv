@@ -154,7 +154,7 @@ case "$1" in
 $command" "$@" ;;
 	-*|'') exec /bin/sh "$@" ;;
 	*)     exec /bin/sh -c "$guard
-. \\"\\$0\\"" "$@" ;;
+case \\$0 in */*) . \\"\\$0\\" ;; *) . \\"./\\$0\\" ;; esac" "$@" ;; # . looks a bare name up on PATH, sh looks in the current folder
 esac
 '''
 RM_FAKE      = '''

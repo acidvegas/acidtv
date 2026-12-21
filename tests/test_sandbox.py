@@ -121,6 +121,11 @@ class TestSandbox(ProbeCase):
 		for line in ('kill -9 1', 'env kill -9 1', "sh -c 'kill -9 1'", "sh -c 'kill -9 \"$1\"' sh 1"):
 			self.assertProbeFails(lambda t, line=line: t.run_script(t.write_sh(line)), 'kill -9 1')
 
+	def test_nested_sh_runs_a_script_from_the_current_folder(self):
+		(self.tmp / 'inner.sh').write_text('echo "inner $0 $1"\nexit 4\n')
+		result = self.run_script(self.write_sh('cd "$(dirname "$0")"\nsh inner.sh a\necho "rc=$?"'))
+		self.assertEqual(result.stdout, 'inner inner.sh a\nrc=4\n', result.stderr)
+
 	def test_rm_outside_temp_in_a_script_fails_the_test(self):
 		for path in ('/acidtv-probe-missing', '"$HOME/../../acidtv-probe-missing"', 'acidtv-probe-missing/../../acidtv-probe-missing'):
 			self.assertProbeFails(lambda t, path=path: t.run_script(t.write_sh(f'rm -rf "$HOME/inside" {path}')), 'acidtv-probe-missing')
