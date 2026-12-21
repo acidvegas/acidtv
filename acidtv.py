@@ -57,6 +57,7 @@ INSTALL_DIR   = Path('/usr/local/lib/acidtv') # Root-owned files install.sh leav
 PLATFORM_FILE = INSTALL_DIR / 'platform.json'    # What the installer found about the box
 DRIVERS_FILE  = INSTALL_DIR / 'xbox-drivers.json' # Which Xbox drivers ACID TV installed
 SYSTEM_ROOT   = Path('/')                        # Where /sys, /var/lib/dkms and the efivars are read from
+DRIVER_NAMES  = (('xone', 'xone', 'xone_gip'), ('xpadneo', 'hid-xpadneo', 'hid_xpadneo')) # Each driver's key in the state file, its DKMS module as system/xbox-drivers.sh names it, and its name once loaded
 DRIVER_KEYS   = ('/var/lib/shim-signed/mok/MOK.der', '/var/lib/dkms/mok.pub') # The Secure Boot keys system/xbox-drivers.sh knows, any other cert reads as no key
 DRIVER_BAD    = ['']                           # The problem last logged for the driver state file, so it is logged once
 PLATFORM_BAD  = ['']                           # The problem last logged for the platform record, so it is logged once
@@ -557,11 +558,11 @@ def driver_state() -> tuple[str, str, str] | None:
 	DRIVER_BAD[0] = ''
 	ours = {}
 
-	for name, module in (('xone', 'xone_gip'), ('xpadneo', 'hid_xpadneo')):
+	for name, dkms, module in DRIVER_NAMES:
 		entry   = saved.get(name) if isinstance(saved.get(name), dict) else {}
 		version = entry.get('version')
 		if entry.get('owned') is True:
-			ours[name] = (module, version if isinstance(version, str) and re.fullmatch(r'[A-Za-z0-9.+~-]{1,64}', version) else '')
+			ours[dkms] = (module, version if isinstance(version, str) and re.fullmatch(r'[A-Za-z0-9.+~-]{1,64}', version) else '')
 
 	if not ours:
 		return None

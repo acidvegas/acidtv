@@ -4,10 +4,11 @@
 import json
 import logging
 import os
+import re
 import shutil
 import unittest
 
-from sandbox import SandboxedTestCase
+from sandbox import REPO, SandboxedTestCase
 
 KEY = '/var/lib/dkms/mok.pub'
 
@@ -152,10 +153,16 @@ class DiagnosticsTests(SandboxedTestCase):
 
 	def test_xpadneo_alone_counts(self):
 		self.put_drivers(xone=False, xpadneo=True)
-		self.build('xpadneo', 'v0.9')
+		self.build('hid-xpadneo', 'v0.9') # The DKMS module is hid-xpadneo, as the driver script names it
 		self.assertEqual(self.server.driver_state()[0], 'built')
 		(self.server.SYSTEM_ROOT / 'sys/module/hid_xpadneo').mkdir(parents=True)
 		self.assertEqual(self.server.driver_state()[0], 'loaded')
+
+	def test_dkms_names_match_the_driver_script(self):
+		script = (REPO / 'system/xbox-drivers.sh').read_text()
+		names  = dict(re.findall(r'^driver (\S+) (\S+) ', script, re.M))
+		self.assertEqual(names, {'xone': 'xone', 'xpadneo': 'hid-xpadneo'})
+		self.assertEqual({name: dkms for name, dkms, _ in self.server.DRIVER_NAMES}, names)
 
 	def test_a_driver_acid_tv_does_not_own_is_not_shown(self):
 		self.put_drivers(xone=False, xpadneo=False)
