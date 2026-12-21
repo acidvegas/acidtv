@@ -4,7 +4,7 @@
 #
 # usage: sh tests/vm/run.sh --scratch DIR [--image FILE_OR_URL] [--keep-image DIR] [--uefi] [--drivers] [--memory MB] [--timeout MINUTES]
 #
-# A local developer tool, never run in CI. Each run makes one folder under --scratch for the overlay disk, the seed ISO, a
+# A local developer tool, never run in CI. Each run makes one folder under --scratch for the standalone copy of the image it boots, the seed ISO, a
 # per-run SSH key, the known-hosts file, the pid file, the logs and the downloaded image, and removes it when it ends, however
 # it ends (exit, Ctrl-C, TERM, HUP), with the VM stopped first. The image is checked against Debian's SHA512SUMS before use:
 # a download against the SHA512SUMS beside it, a local --image against a SHA512SUMS in its own folder.
@@ -22,6 +22,35 @@ STATE=/usr/local/lib/acidtv/xbox-drivers.json
 GRACE=10      # Seconds qemu gets after TERM before KILL
 BOOT_WAIT=600 # Seconds the VM gets to answer on SSH
 KVM=${ACIDTV_KVM:-/dev/kvm}
+STANDALONE_PY='
+import json, sys
+
+def named(node):
+	if isinstance(node, list):
+		return next((found for found in map(named, node) if found), None)
+	if not isinstance(node, dict):
+		return None
+	for key, value in node.items():
+		if "backing" in key or "data-file" in key or "external-data" in key:
+			return key
+		if key == "children" and (not isinstance(value, list) or any(not isinstance(child, dict) or child.get("name") != "file" for child in value)):
+			return "a child other than its own file"
+		found = named(value)
+		if found:
+			return found
+	return None
+
+name = sys.argv[1]
+try:
+	info = json.load(sys.stdin)
+except ValueError:
+	sys.exit(f"run.sh: cannot read what qemu-img says about {name}")
+if not isinstance(info, dict) or info.get("format") != "qcow2":
+	sys.exit(f"run.sh: {name} is not a qcow2 image")
+found = named(info)
+if found:
+	sys.exit(f"run.sh: {name} names {found}, which could hand a file of the host to the VM")
+' # Checks what qemu-img info says of an image, on stdin
 OVMF=${ACIDTV_OVMF:-/usr/share/OVMF}
 
 usage() {
@@ -222,6 +251,12 @@ checks_out() {
 	(cd "$1" && sha512sum -c --status --strict "$VMDIR/image.sha512") 2> /dev/null
 }
 
+# standalone IMAGE - IMAGE is a qcow2 image that names no other file, at any depth of what qemu-img says of it: a backing file or an external data file would hand a file of the host, such as an SSH key, to the VM
+standalone() {
+	info=$(qemu-img info -f qcow2 -U --output=json "$1") || { echo "run.sh: qemu-img cannot read $1" >&2; return 1; }
+	printf '%s\n' "$info" | python3 -I -c "$STANDALONE_PY" "${1##*/}"
+}
+
 fetch() {
 	curl -fsSL --proto '=https' --retry 2 -o "$2" "$1"
 }
@@ -379,20 +414,13 @@ else
 	fi
 fi
 
-# The image must stand alone: a backing file would hand a file of the host, such as an SSH key, to the VM
-info=$(qemu-img info -U --output=json "$BASE") || die "qemu-img cannot read $IMAGE_NAME"
-printf '%s\n' "$info" | python3 -I -c '
-import json, sys
-try:
-	info = json.load(sys.stdin)
-except ValueError:
-	sys.exit("run.sh: cannot read what qemu-img says about the image")
-if not isinstance(info, dict) or any("backing" in key for key in info):
-	sys.exit("run.sh: the image names a backing file, a file of the host the VM could read")
-' || die "refusing $IMAGE_NAME"
+# The VM boots a standalone copy of the image in its folder, checked before and after the copy: never the image, never a file it names
+standalone "$BASE" || die "refusing $IMAGE_NAME"
+qemu-img convert -U -f qcow2 -O qcow2 "$BASE" "$VMDIR/disk.qcow2" || die "cannot copy $IMAGE_NAME"
+standalone "$VMDIR/disk.qcow2" || die "refusing the copy of $IMAGE_NAME"
+qemu-img resize -q -f qcow2 "$VMDIR/disk.qcow2" 16G || die 'cannot grow the disk'
 
-# The overlay disk over the image, a per-run SSH key, the seed ISO cloud-init reads (volume label cidata)
-qemu-img create -q -f qcow2 -F qcow2 -b "$BASE" "$VMDIR/disk.qcow2" 16G || die 'cannot make the overlay disk'
+# A per-run SSH key, the seed ISO cloud-init reads (volume label cidata)
 ssh-keygen -t ed25519 -N '' -C acidtv-vm -f "$VMDIR/key" -q || die 'cannot make the SSH key'
 PUBKEY=$(cat "$VMDIR/key.pub")
 printf '%s\n' "$PUBKEY" | grep -Eqx 'ssh-ed25519 [A-Za-z0-9+/]+=* acidtv-vm' || die 'ssh-keygen made an unexpected public key'

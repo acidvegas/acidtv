@@ -85,14 +85,24 @@ case "$url" in
 esac
 ''' # Writes an image, and a SHA512SUMS that matches it unless FAKE_BAD_SUM is set
 QEMU_IMG = '''
-[ "$1" = info ] || exit 0
-for arg in "$@"; do file=$arg; done
-if [ -n "${FAKE_BACKING:-}" ]; then
-	printf '{"filename": "%s", "format": "qcow2", "backing-filename": "%s", "full-backing-filename": "%s"}\\n' "$file" "$FAKE_BACKING" "$FAKE_BACKING"
-else
-	printf '{"filename": "%s", "format": "qcow2", "virtual-size": 3221225472}\\n' "$file"
-fi
-''' # Describes an image that stands alone, or one with the backing file FAKE_BACKING
+case "$1" in
+	info)
+		for arg in "$@"; do file=$arg; done
+		kind=${FAKE_IMG:-}
+		[ -z "${FAKE_IMG_ONLY:-}" ] || [ "${file##*/}" = "$FAKE_IMG_ONLY" ] || kind=
+		key=/home/someone/.ssh/id_ed25519
+		case "$kind" in
+			backing)   printf '{"filename": "%s", "format": "qcow2", "backing-filename": "%s", "full-backing-filename": "%s"}\\n' "$file" "$key" "$key" ;;
+			data-file) printf '{"filename": "%s", "format": "qcow2", "format-specific": {"type": "qcow2", "data": {"compat": "1.1", "data-file": "%s", "data-file-raw": true}}}\\n' "$file" "$key" ;;
+			raw)       printf '{"filename": "%s", "format": "raw"}\\n' "$file" ;;
+			nested)    printf '{"filename": "%s", "format": "qcow2", "children": [{"name": "file", "info": {"filename": "%s", "format": "file", "backing-image": {"filename": "%s"}}}]}\\n' "$file" "$file" "$key" ;;
+			*)         printf '{"filename": "%s", "format": "qcow2", "virtual-size": 3221225472, "format-specific": {"type": "qcow2", "data": {"compat": "1.1"}}, "children": [{"name": "file", "info": {"filename": "%s", "format": "file"}}]}\\n' "$file" "$file" ;;
+		esac ;;
+	convert)
+		for arg in "$@"; do src=$dest; dest=$arg; done
+		cp "$src" "$dest" ;;
+esac
+''' # Describes a qcow2 image that stands alone, or as FAKE_IMG says (backing, data-file, raw, nested), for the file named FAKE_IMG_ONLY when set; convert copies
 SSH_KEYGEN = '''
 key=
 previous=
@@ -555,7 +565,7 @@ class VMHarnessTests(SandboxedTestCase):
 		result = self.vm('--scratch', str(self.scratch), '--keep-image', str(cache))
 		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 		self.assertEqual([c[-1].rsplit('/', 1)[-1] for c in result.calls if c[0] == 'curl'], ['SHA512SUMS'], 'the kept image is checked, not fetched again')
-		self.assertIn(['-b', str(cache / IMAGE_NAME)], [c[i:i + 2] for c in result.calls if c[0] == 'qemu-img' for i in range(len(c))])
+		self.assertIn(str(cache / IMAGE_NAME), next(c for c in result.calls if c[:2] == ['qemu-img', 'convert']))
 		self.assertEqual(list(self.scratch.iterdir()), [])
 		self.assertEqual(sorted(p.name for p in cache.iterdir()), ['SHA512SUMS', IMAGE_NAME])
 
@@ -575,22 +585,44 @@ class VMHarnessTests(SandboxedTestCase):
 		self.assertIn('VM removed', result.stdout)
 		self.assertEqual(list(self.scratch.iterdir()), [])
 
-	def test_vm_checks_the_image_has_no_backing_file_before_use(self):
+	def test_vm_boots_a_checked_standalone_copy_of_the_image(self):
 		result = self.vm('--scratch', str(self.scratch))
 		images = [c for c in result.calls if c[0] == 'qemu-img']
+		base   = images[0][-1]
+		disk   = images[1][-1]
+		qemu   = ' '.join(next(c for c in result.calls if c[0] == 'qemu-system-x86_64'))
 
 		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-		self.assertEqual(images[0][:4], ['qemu-img', 'info', '-U', '--output=json'])
-		self.assertEqual(images[1][:2], ['qemu-img', 'create'])
-		self.assertEqual(images[0][-1], images[1][images[1].index('-b') + 1], 'the image the overlay is made over')
+		self.assertTrue(base.endswith('/' + IMAGE_NAME))
+		self.assertEqual(images[0], ['qemu-img', 'info', '-f', 'qcow2', '-U', '--output=json', base]) # The format is fixed, never probed
+		self.assertEqual(images[1], ['qemu-img', 'convert', '-U', '-f', 'qcow2', '-O', 'qcow2', base, disk])
+		self.assertRegex(disk, re.escape(str(self.scratch)) + r'/acidtv-vm\.\w{6}/disk\.qcow2$')
+		self.assertEqual(images[2], ['qemu-img', 'info', '-f', 'qcow2', '-U', '--output=json', disk]) # The copy is checked the same way
+		self.assertEqual(images[3][:2], ['qemu-img', 'resize'])
+		self.assertFalse(any('-b' in c for c in images), 'no backing chain to the image')
+		self.assertIn(f'file={disk}', qemu)
+		self.assertNotIn(base, qemu)
 
-	def test_vm_refuses_an_image_with_a_backing_file(self):
-		# A backing file would hand a file of the host, such as an SSH key, to the VM
-		result = self.vm('--scratch', str(self.scratch), FAKE_BACKING='/home/someone/.ssh/id_ed25519')
+	def test_vm_refuses_an_image_that_names_a_host_file(self):
+		# A backing file or an external data file, at any depth of what qemu-img says, would hand a file of the host, such as an SSH key, to the VM
+		for kind, why in (('backing', 'backing-filename'), ('data-file', 'data-file'), ('nested', 'backing-image'), ('raw', 'not a qcow2 image')):
+			with self.subTest(kind):
+				result = self.vm('--scratch', str(self.scratch), FAKE_IMG=kind)
+
+				self.assertEqual(result.returncode, 1)
+				self.assertIn(why, result.stderr)
+				self.assertIn('refusing', result.stderr)
+				self.assertFalse(any(c[:2] in (['qemu-img', 'convert'], ['qemu-img', 'create']) for c in result.calls))
+				self.assertFalse(any(c[0] == 'qemu-system-x86_64' for c in result.calls))
+				self.assertIn('VM removed', result.stdout)
+				self.assertEqual(list(self.scratch.iterdir()), [])
+
+	def test_vm_refuses_a_copy_that_names_a_host_file(self):
+		result = self.vm('--scratch', str(self.scratch), FAKE_IMG='data-file', FAKE_IMG_ONLY='disk.qcow2')
 
 		self.assertEqual(result.returncode, 1)
-		self.assertIn('backing file', result.stderr)
-		self.assertFalse(any(c[:2] == ['qemu-img', 'create'] for c in result.calls))
+		self.assertIn('refusing the copy', result.stderr)
+		self.assertTrue(any(c[:2] == ['qemu-img', 'convert'] for c in result.calls))
 		self.assertFalse(any(c[0] == 'qemu-system-x86_64' for c in result.calls))
 		self.assertIn('VM removed', result.stdout)
 		self.assertEqual(list(self.scratch.iterdir()), [])
