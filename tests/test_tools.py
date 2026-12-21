@@ -3,6 +3,7 @@
 
 import json
 import socket
+import time
 import unittest
 
 from pathlib import Path
@@ -33,12 +34,16 @@ exec "$@"
 KILL = '''
 last=
 for arg in "$@"; do last=$arg; done
-if [ "$last" != "$(cat "$FAKE_OUT/gnome-shell.pid" 2>/dev/null)" ]; then
+if [ "$last" != "$(cat "$FAKE_OUT/gnome-shell.pid" 2>/dev/null)" ] && [ "$last" != "-$(cat "$FAKE_OUT/group.pid" 2>/dev/null)" ] && [ "$last" != "$(cat "$FAKE_OUT/group.pid" 2>/dev/null)" ]; then
 	echo "VIOLATION kill $*" >> "$FAKE_LOG"
 	exit 1
 fi
 exec /bin/kill "$@"
-''' # The sandbox refuses every kill, this one stops only the fake gnome-shell the runner started
+''' # The sandbox refuses every kill, this one signals only the fake gnome-shell and the process group the runner started
+SETSID = '''
+echo $$ > "$FAKE_OUT/group.pid"
+exec /usr/bin/setsid "$@"
+''' # The real setsid, so the nested session gets a group of its own, led by this pid after exec
 
 
 class NestedRunnerTests(SandboxedTestCase):
@@ -50,11 +55,12 @@ class NestedRunnerTests(SandboxedTestCase):
 		self.shell_fake('gnome-shell', GNOME_SHELL)
 		self.shell_fake('dbus-run-session', DBUS_RUN_SESSION)
 		self.shell_fake('kill', KILL)
+		self.shell_fake('setsid', SETSID)
 
 	def nested(self, *args: str, env: dict | None = None):
 		'''Run the runner with its private folders inside the test folder'''
 
-		return self.run_script(RUNNER, *args, env={'ACIDTV_NESTED_PARENT': str(self.parent), 'ACIDTV_NESTED_KEEP': 'FAKE_LOG FAKE_OUT', **(env or {})})
+		return self.run_script(RUNNER, *args, env={'ACIDTV_NESTED_PARENT': str(self.parent), 'ACIDTV_NESTED_KEEP': 'FAKE_LOG FAKE_OUT', 'ACIDTV_NESTED_GRACE': '1', **(env or {})})
 
 	def env_of(self, text: str) -> dict:
 		'''The environment variables printed by the fake gnome-shell'''
@@ -135,7 +141,7 @@ class NestedRunnerTests(SandboxedTestCase):
 		self.assertEqual(result.returncode, 0)
 		self.assertTrue(log.exists())
 		self.assertEqual(list(self.parent.iterdir()), [])
-		self.assertEqual(len([call for call in result.calls if call[0] == 'kill']), 1, 'the nested shell is stopped once, by its pid')
+		self.assertEqual(len([call for call in result.calls if call[0] == 'kill' and not call[-1].startswith('-')]), 1, 'the nested shell is stopped once, by its pid')
 
 	def test_nested_runner_with_no_command_runs_the_checker(self):
 		self.shell_fake('python3', 'echo "$*" > "$FAKE_OUT/python.txt"')
@@ -151,11 +157,80 @@ class NestedRunnerTests(SandboxedTestCase):
 		self.assertFalse(any(call[0] == 'gnome-shell' for call in result.calls))
 		self.assertEqual(list(self.parent.iterdir()), [])
 
-		for name in ('gnome-shell', 'dbus-run-session'):
+		for name in ('gnome-shell', 'dbus-run-session', 'setsid'):
 			result = self.run_script(RUNNER, '--', 'true', env={'ACIDTV_NESTED_PARENT': str(self.parent)}, without=(name,))
 			self.assertEqual(result.returncode, 1, name)
 			self.assertFalse(any(call[0] == 'gnome-shell' for call in result.calls), name)
 			self.assertEqual(list(self.parent.iterdir()), [], name)
+
+	def alive(self, pid: int) -> bool:
+		'''Whether a process still exists, read from /proc, never signalled'''
+
+		time_left = 40
+
+		while time_left and Path(f'/proc/{pid}').exists() and 'Z' not in (Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[-1].split()[:1] or ['']):
+			time_left -= 1
+			time.sleep(0.1)
+
+		return bool(time_left == 0)
+
+	def interrupted(self, probe_body: str, signal_name: str):
+		'''Run a command that sends the runner a signal, then reports what was started and left behind'''
+
+		self.shell_fake('probe', f'runner=$(awk \'{{ sub(/^.*\\) /, ""); print $2 }}\' /proc/$PPID/stat)\n' + probe_body.replace('@RUNNER@', '$runner').replace('@SIGNAL@', signal_name))
+		result = self.nested('--', 'probe')
+		pids   = {name: int((result.out / f'{name}.pid').read_text()) for name in ('gnome-shell', 'group') if (result.out / f'{name}.pid').exists()}
+
+		return result, pids
+
+	def test_a_signal_stops_the_whole_nested_session_and_cleans_up(self):
+		for signal_name in ('INT', 'TERM', 'HUP'):
+			with self.subTest(signal_name):
+				result, pids = self.interrupted('/bin/kill -@SIGNAL@ @RUNNER@\nsleep 30', signal_name)
+
+				self.assertEqual(result.returncode, 1)
+				group = [call for call in result.calls if call[0] == 'kill' and call[-1] == f"-{pids['group']}"]
+				self.assertEqual([call[1:3] for call in group], [['-s', 'TERM']], 'the group gets TERM and, as it stops at once, nothing more')
+				self.assertFalse(self.alive(pids['gnome-shell']), 'the nested shell is gone')
+				self.assertEqual(list(self.parent.iterdir()), [])
+				self.assertEqual(list((self.tmp / 't').iterdir()), [])
+
+	def test_a_command_that_ignores_term_is_killed_after_the_grace(self):
+		result, pids = self.interrupted('trap "" TERM\n/bin/kill -TERM @RUNNER@\nsleep 30', 'TERM')
+
+		kills = [call for call in result.calls if call[0] == 'kill' and call[-1] == f"-{pids['group']}"]
+
+		self.assertEqual(result.returncode, 1)
+		self.assertEqual([call[1:3] for call in kills], [['-s', 'TERM'], ['-s', 'KILL']], 'TERM first, then KILL when the command ignored it')
+		self.assertFalse(self.alive(pids['gnome-shell']))
+		self.assertEqual(list(self.parent.iterdir()), [])
+
+	def test_cleanup_removes_nothing_it_did_not_make(self):
+		decoys = [self.parent / 'other', self.home / 'decoy', self.tmp / 't/acidtv-nested-state.keep']
+		for folder in decoys:
+			folder.mkdir()
+			(folder / 'file').write_text('x')
+
+		script = self.tmp / 'cleanup.sh'
+		cases  = [('', '', ''), ('/', '/', '/'), (str(self.parent), str(self.parent), str(self.parent)), (str(self.home / 'decoy'), str(self.parent / 'other'), str(self.parent / 'other/../other')), (f'{self.parent}/acidtv-nested.x/../../home', str(self.tmp / 't'), f'{self.parent}/wayland-7/..')]
+		lines  = ['ACIDTV_NESTED_FUNCTIONS=1', f'. {REPO}/tests/nested/run.sh']
+		for private, throw, sock in cases:
+			lines.append(f"PARENT='{self.parent}' TEMP_BASE='{self.tmp}/t' PRIVATE='{private}' THROW='{throw}' SOCKET='{sock}' child= group= keep_log=; cleanup")
+		script.write_text('\n'.join(lines) + '\n')
+
+		result = self.run_script(script)
+
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertEqual([call for call in result.calls if call[0] == 'rm'], [])
+		for folder in decoys:
+			self.assertTrue((folder / 'file').exists(), folder)
+
+		# What it did make is removed
+		made = self.parent / 'acidtv-nested.abcdef'
+		made.mkdir()
+		script.write_text('\n'.join(lines[:2] + [f"PARENT='{self.parent}' TEMP_BASE='{self.tmp}/t' PRIVATE='{made}' THROW= SOCKET= child= group= keep_log=; cleanup"]) + '\n')
+		self.assertEqual(self.run_script(script).returncode, 0)
+		self.assertFalse(made.exists())
 
 	def test_runner_and_checker_are_valid(self):
 		self.assertEqual(self.run_script(RUNNER, syntax_only=True).returncode, 0)
