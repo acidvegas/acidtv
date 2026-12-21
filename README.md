@@ -70,11 +70,34 @@ git clone https://github.com/acidvegas/acidtv ~/acidtv
 ~/acidtv/install.sh
 ```
 
-It installs the packages, asks whether to install RetroArch with its cores, sets up the server, the kiosk and the remote helper, adds uBlock Origin to Firefox, and asks whether to make the PC act like a TV *(log in by itself, no lock screen, no sleep, no blanking, no notification popups)*. Add `--yes` to answer yes to everything.
+It first looks at the PC and shows what it found and every step that needs sudo, then installs the packages, asks whether to install RetroArch with its cores, sets up the server, the kiosk and the remote helper, adds uBlock Origin to Firefox, and asks whether to make the PC act like a TV *(log in by itself, no lock screen, no sleep, no blanking, no notification popups)*. What it found is saved in `/usr/local/lib/acidtv/platform.json`.
+
+| Flag | What it does |
+| ---- | ------------ |
+| `--yes` | Answers yes to every question, except the Xbox drivers: `--yes` never installs them |
+| `--full` / `--light` | Chooses the full or the light setup instead of the one it detected *(the choice is recorded and doesn't change what gets installed yet; a Raspberry Pi with less than 3.5 GB of memory only goes ahead with `--light`)* |
+| `--xbox-drivers` | Installs the Xbox controller drivers without asking, see [Xbox controllers](#xbox-controllers) |
+| `--detect-only` | Only shows what it found, installs nothing |
+| `--detect-only --dump FILE` | Also writes an anonymised description of the PC to `FILE`, for bug reports |
+| `--remove-drivers` | Removes the Xbox controller drivers ACID TV installed |
 
 Log out and back in, or restart. ACID TV opens fullscreen and walks you through a quick setup on the TV.
 
 To update, use **Settings, System, Update ACID TV**, or `git pull` and run `./install.sh` again. Your `.env`, `config.json` and `settings.json` are never overwritten.
+
+## Xbox controllers
+
+Controllers that the browser sees work without anything extra. For Xbox One and One S controllers over USB, the wireless dongle or Bluetooth, the installer can add two drivers: [xone](https://github.com/dlundqvist/xone) *(USB and the wireless dongle)* and [xpadneo](https://github.com/atar-axis/xpadneo) *(Bluetooth)*. It asks, and the answer is no unless you say yes. Each is fetched at a pinned commit and built with DKMS, so it is rebuilt for new kernels. ACID TV only manages drivers it installed itself and leaves any other install alone.
+
+Three things to know before saying yes:
+
+- xone turns off the kernel's `xpad` driver, so Xbox 360 controllers then need xpad-noone *(not installed)*
+- xone also turns off the `mt76x2u` USB Wi-Fi driver
+- The original Xbox One controller *(model 1537)* has no Bluetooth, use USB or the wireless dongle
+
+With Secure Boot on, the drivers only load once the signing key is enrolled. The installer asks you to choose a one-time password, then plug in a keyboard for the next restart: a blue screen *(MOK Manager)* asks for the password, pick **Enroll MOK**. Running the installer again offers the key again until it is enrolled, and **Settings, Diagnostics** shows "waiting for the Secure Boot key" until then. In a VM, pass the dongle through and enroll the key at the VM's console.
+
+To undo it, run `./install.sh --remove-drivers`. It removes the DKMS modules, the blacklist so `xpad` works again, the dongle firmware and, if you say so, the key.
 
 ## Configuration
 
@@ -136,6 +159,20 @@ To use a phone, turn on **Settings, Phone remote**, scan the QR code and type th
 | `system/`     | systemd services, autostart entry, kiosk script, remote helper, Firefox and mpv settings   |
 | `gnome/`      | The ACID TV GNOME extension *(what's in front, phone remote keys)* and voice typing        |
 | `docs/`       | The project website and the demo's sample data, published to GitHub Pages                 |
+| `system/detect.py` | Looks at the PC for the installer and writes the box record |
+| `tests/`      | The tests, and two optional local tools *(a headless GNOME Shell and a throwaway VM)*      |
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests
+node --test 'tests/web/*.test.mjs'
+```
+
+The tests cannot touch the machine they run on and refuse to run as root. Two optional tools are for developers and never run in CI:
+
+- `tests/nested/run.sh` starts a throwaway headless GNOME Shell to test the extension
+- `tests/vm/run.sh --scratch DIR` installs ACID TV in a throwaway Debian 13 VM and deletes it after each run *(needs KVM)*
 
 ## Credits
 
@@ -143,6 +180,7 @@ To use a phone, turn on **Settings, Phone remote**, scan the QR code and type th
 - ANSI art fonts in `web/data/ansi.json` are TheDraw fonts from the [tdfiglet](https://github.com/tat3r/tdfiglet) collection
 - Weather and location lookups by [Open-Meteo](https://open-meteo.com/)
 - QR codes drawn with [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) by Kazuhiko Arase *(MIT, `web/vendor/qrcode.js`)*
+- [xone](https://github.com/dlundqvist/xone) *(GPL-2.0, source headers: or later)* and [xpadneo](https://github.com/atar-axis/xpadneo) *(kernel module GPL-2.0-only, the rest GPL-3.0-or-later)*, the Xbox controller drivers, are fetched and built on the PC when you ask for them, not included. The wireless dongle firmware is under Microsoft's terms, downloaded on the PC and never redistributed *(see [web/tvos/SOURCES.md](web/tvos/SOURCES.md))*
 - Streaming service logos are trademarks of their owners, used only to link to their sites
 
 ---

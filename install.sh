@@ -6,8 +6,41 @@ set -e
 
 DIR=$(dirname "$(readlink -f "$0")")
 CORES="$HOME/.var/app/org.libretro.RetroArch/config/retroarch/cores"
-YES=''
-[ "$1" = '--yes' ] && YES=1 # Answer yes to every question
+ROOT="${ACIDTV_ROOT:-}" # Prefix for the paths this only reads, tests point it at a made-up box. Writes never use it
+RECORD=/usr/local/lib/acidtv/platform.json # What was found on this box, read by the server
+STATE=/usr/local/lib/acidtv/xbox-drivers.json # Which Xbox drivers ACID TV installed, written by system/xbox-drivers.sh
+NOT_INSTALLED=''  # What did not install, one indented line each, listed at the end
+YES=''            # Answer yes to every question
+FORCE=''          # full or light, chosen instead of detected
+DRIVERS=''        # Install the Xbox controller drivers without asking
+DETECT_ONLY=''    # Only print what was found
+DUMP=''           # With --detect-only, write an anonymised test fixture of this box here
+REMOVE_DRIVERS='' # Remove the Xbox controller drivers
+
+usage() {
+	echo 'usage: install.sh [--yes] [--full | --light] [--xbox-drivers] [--detect-only [--dump FILE]] [--remove-drivers]' >&2
+	exit 2
+}
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--yes)            YES=1 ;;
+		--full|--light)   [ -n "$FORCE" ] && [ "$FORCE" != "${1#--}" ] && usage; FORCE=${1#--} ;;
+		--xbox-drivers)   DRIVERS=1 ;;
+		--detect-only)    DETECT_ONLY=1 ;;
+		--dump)           [ $# -ge 2 ] || usage; DUMP=$2; shift ;;
+		--remove-drivers) REMOVE_DRIVERS=1 ;;
+		*)                usage ;;
+	esac
+	shift
+done
+if [ -n "$DUMP" ] && [ -z "$DETECT_ONLY" ]; then
+	usage
+fi
+if [ -n "$REMOVE_DRIVERS" ] && [ -n "$DRIVERS$DETECT_ONLY" ]; then
+	usage
+fi
+case "$DUMP" in ''|/*) ;; *) DUMP="$PWD/$DUMP" ;; esac # Relative to where it was run, before cd
 
 ask() {
 	[ -n "$YES" ] && return 0
@@ -16,18 +49,108 @@ ask() {
 	case "$answer" in [nN]*) return 1 ;; esac
 }
 
+ask_no() {
+	[ -n "$YES" ] && return 1
+	printf '\n%s [y/N] ' "$1"
+	read -r answer || answer=''
+	case "$answer" in [yY]*) return 0 ;; esac
+	return 1
+}
+
+fact() { # One value of the record found on this box, printed as plain text, never run
+	python3 -I system/detect.py get "$NEW_RECORD" "$1"
+}
+
+not_installed() { # Listed at the end under "Didn't install:", the run goes on
+	NOT_INSTALLED="$NOT_INSTALLED  $1
+"
+}
+
 if [ "$(id -u)" = 0 ]; then
 	echo 'Run this as the user that logs in on the TV, not as root. It asks for sudo when it needs it.'
 	exit 1
 fi
 
-if [ "$DIR" != "$HOME/acidtv" ]; then
+if [ -n "$REMOVE_DRIVERS" ]; then # Only the removal: no detection, no summary, no other step
+	cd "$DIR"
+	exec sh system/xbox-drivers.sh remove
+fi
+
+if [ -z "$DETECT_ONLY" ] && [ "$DIR" != "$HOME/acidtv" ]; then
 	echo "Clone the repo to $HOME/acidtv first, the service and autostart files expect it there"
 	exit 1
 fi
 
+if ! command -v python3 >/dev/null && [ -n "$DETECT_ONLY" ]; then # It changes nothing, so it installs nothing
+	echo '--detect-only needs python3 to look at this box: install python3 and run it again'
+	exit 1
+fi
+
+if ! command -v python3 >/dev/null; then
+	echo 'python3 is needed to look at this box, installing it (needs sudo)...'
+	sudo apt-get install -y python3
+	if ! command -v python3 >/dev/null; then
+		echo 'python3 is still missing, install it and run this again'
+		exit 1
+	fi
+fi
+
 cd "$DIR"
-. /etc/os-release
+
+NEW_RECORD=$(mktemp)
+trap 'rm -f "$NEW_RECORD"' EXIT
+if ! python3 -I system/detect.py record --root "${ROOT:-/}" ${FORCE:+--force "$FORCE"} --previous "$ROOT$RECORD" > "$NEW_RECORD"; then
+	echo 'Could not look at this box, see the error above'
+	exit 1
+fi
+ID=$(fact distro_id)
+ID_LIKE=$(fact distro_like)
+NAME=$(fact distro_name)
+SUMMARY=$(python3 -I system/detect.py summary "$NEW_RECORD")
+
+echo 'This box:'
+printf '%s\n' "$SUMMARY" | sed 's/^/  /'
+[ -n "$FORCE" ] && echo "  Warning: --$FORCE sets the tier by hand instead of detecting it, and later runs keep it until --full or --light changes it"
+
+if [ -n "$DETECT_ONLY" ]; then
+	if [ -n "$DUMP" ]; then
+		python3 -I system/detect.py dump --root "${ROOT:-/}" "$DUMP"
+		echo "Wrote an anonymised test fixture of this box to $DUMP"
+	fi
+	cat "$NEW_RECORD"
+	exit 0
+fi
+
+echo 'Steps that need sudo:'
+case " $ID $ID_LIKE " in
+	*' ubuntu '*) echo '  install packages with apt, and Firefox with snap if it is missing' ;;
+	*' debian '*) echo '  install packages with apt' ;;
+esac
+echo "  add uBlock Origin to Firefox's policy, and the kiosk Back button script to Firefox"
+command -v gnome-shell >/dev/null && echo '  turn on automatic login in GDM, only if you say yes to acting like a TV'
+[ -f "$ROOT/etc/systemd/system/backkey.service" ] && echo '  remove the old backkey service, the remote helper replaces it'
+echo '  install the remote helper'
+echo "  record this box in $RECORD"
+command -v ufw >/dev/null && echo '  check whether the firewall is on'
+if [ -n "$DRIVERS" ]; then
+	echo '  install the Xbox controller drivers, without asking'
+else
+	echo '  install the Xbox controller drivers, only if you say yes'
+fi
+[ -f "$ROOT$STATE" ] && echo '  check the Secure Boot key for the Xbox drivers, and offer it to MOK Manager if it is not enrolled'
+
+if [ -n "$(fact pi_model)" ]; then
+	echo 'Raspberry Pi is untested until its own release'
+	if [ "$(fact mem_total_kb)" -lt 3670016 ] && [ "$FORCE" != 'light' ]; then
+		echo 'This Raspberry Pi has less than 3.5 GB of memory, add --light to install anyway'
+		exit 1
+	fi
+fi
+
+if ! ask 'Go ahead?'; then
+	echo 'Stopped, nothing was installed'
+	exit 0
+fi
 
 [ -f .env ]        || cp .env.example .env
 [ -f config.json ] || cp config.example.json config.json
@@ -36,12 +159,12 @@ echo 'Installing packages (needs sudo)...'
 case " $ID $ID_LIKE " in
 	*' debian '*|*' ubuntu '*)
 		PACKAGES='python3 curl unzip mpv flatpak wireplumber pipewire-bin libnotify-bin'
-		if [ ! -x /snap/bin/firefox ] && ! command -v firefox >/dev/null && ! command -v firefox-esr >/dev/null; then
+		if [ ! -x "$ROOT/snap/bin/firefox" ] && ! command -v firefox >/dev/null && ! command -v firefox-esr >/dev/null; then
 			[ "$ID" = 'debian' ] && PACKAGES="$PACKAGES firefox-esr"
 		fi
 		sudo apt-get update -qq
 		sudo apt-get install -y $PACKAGES
-		if [ "$ID" = 'ubuntu' ] && [ ! -x /snap/bin/firefox ] && ! command -v firefox >/dev/null; then
+		if [ "$ID" = 'ubuntu' ] && [ ! -x "$ROOT/snap/bin/firefox" ] && ! command -v firefox >/dev/null; then
 			sudo snap install firefox
 		fi
 		;;
@@ -58,10 +181,9 @@ if ask 'Install RetroArch and its cores for the retro consoles?'; then
 	for core in nestopia snes9x mupen64plus_next gambatte mgba pcsx_rearmed ppsspp; do
 		[ -f "$CORES/${core}_libretro.so" ] && continue
 		echo "  downloading the $core core..."
-		if curl -fsSL "https://buildbot.libretro.com/nightly/linux/$(uname -m)/latest/${core}_libretro.so.zip" -o "$TEMP"; then
-			unzip -o -q "$TEMP" -d "$CORES"
-		else
+		if ! curl -fsSL "https://buildbot.libretro.com/nightly/linux/$(uname -m)/latest/${core}_libretro.so.zip" -o "$TEMP" || ! unzip -o -q "$TEMP" -d "$CORES"; then
 			echo "  could not download $core, get it later from RetroArch's Online Updater"
+			not_installed "RetroArch's $core core"
 		fi
 	done
 	rm -f "$TEMP"
@@ -137,7 +259,7 @@ EOF
 		gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type 'nothing'
 		gsettings set org.gnome.desktop.notifications show-banners false
 		for conf in /etc/gdm3/custom.conf /etc/gdm3/daemon.conf; do
-			[ -f "$conf" ] || continue
+			[ -f "$ROOT$conf" ] || continue
 			sudo python3 -I - "$conf" "$USER" <<'EOF'
 import re, sys
 path, user = sys.argv[1:]
@@ -159,11 +281,12 @@ else
 fi
 
 echo 'Installing the remote helper (needs sudo)...'
-if [ -f /etc/systemd/system/backkey.service ]; then # Replaced by the remote helper
+if [ -f "$ROOT/etc/systemd/system/backkey.service" ]; then # Replaced by the remote helper
 	sudo systemctl disable --now backkey
 	sudo rm -f /etc/systemd/system/backkey.service /usr/local/lib/acidtv/backkey.py
 fi
 sudo install -D -m 644 system/remote.py /usr/local/lib/acidtv/remote.py
+sudo install -D -o root -g root -m 644 /dev/stdin /usr/local/lib/acidtv/platform.json < "$NEW_RECORD" # What was found on this box, beside the helper. This shell opens the temp file, root never follows a link put in its place
 sed -e "s#@HOME@#$HOME#" -e "s#@USER@#$USER#" system/remote.service | sudo tee /etc/systemd/system/acidtv-remote.service >/dev/null
 sudo systemctl daemon-reload
 sudo systemctl enable acidtv-remote
@@ -175,5 +298,38 @@ if command -v ufw >/dev/null && sudo ufw status | grep -q 'Status: active'; then
 The firewall is on. To use the phone remote, allow its port: sudo ufw allow ${PHONE:-8081}/tcp"
 fi
 
+# The drivers step is heavy and optional: it defaults to no, and only --xbox-drivers runs it unattended. Its stdin stays the terminal, mokutil asks for its password there
+VIRT=$(fact virt)
+case "$(fact secure_boot)" in
+	true)  SECURE_BOOT=yes ;;
+	false) SECURE_BOOT=no ;;
+	*)     SECURE_BOOT=unknown ;;
+esac
+DRIVERS_RAN=''
+if [ -n "$YES" ] && [ -z "$DRIVERS" ]; then
+	echo '
+Xbox controller drivers: skipped, add --xbox-drivers to install them'
+else
+	echo "
+xone turns off the kernel's xpad driver, so Xbox 360 controllers then need xpad-noone (not installed).
+xone also turns off the mt76x2u USB Wi-Fi driver.
+The original Xbox One controller (model 1537) has no Bluetooth: use USB or the wireless dongle."
+	if [ -n "$DRIVERS" ] || ask_no 'Install drivers for Xbox One and One S controllers (USB, wireless dongle, Bluetooth)?'; then
+		DRIVERS_RAN=1
+		echo 'Installing the Xbox controller drivers (needs sudo)...'
+		if sh system/xbox-drivers.sh install --virt "$VIRT" --secure-boot "$SECURE_BOOT" --distro "$ID${ID_LIKE:+ $ID_LIKE}" --free-mb "$(fact disk_free_root_mb)"; then
+			echo "  Restart before using the Xbox controllers: the drivers load then, the kernel's xpad driver is not unloaded while the box runs"
+		else
+			not_installed 'Xbox controller drivers'
+		fi
+	fi
+fi
+if [ -z "$DRIVERS_RAN" ] && [ -f "$ROOT$STATE" ]; then # Installed by an earlier run: offer the Secure Boot key again until it is enrolled
+	sh system/xbox-drivers.sh key --virt "$VIRT" --secure-boot "$SECURE_BOOT" || not_installed 'the Secure Boot key for the Xbox drivers'
+fi
+
 echo "
 Done. Log out and back in (or restart) and ACID TV opens fullscreen, then walks you through a quick setup on the TV."
+if [ -n "$NOT_INSTALLED" ]; then
+	printf "\nDidn't install:\n%s" "$NOT_INSTALLED"
+fi

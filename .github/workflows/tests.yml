@@ -1,0 +1,24 @@
+# acidtv - Developed by acidvegas (https://github.com/acidvegas/acidtv)
+# tests.yml - run the tests, on a base that fails any test that reaches the real machine
+
+name: Tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    env:
+      PYTHONDONTWRITEBYTECODE: 1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python tests
+        run: python3 -m unittest discover -s tests -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Page and extension guards
+        run: node --test 'tests/web/*.test.mjs'

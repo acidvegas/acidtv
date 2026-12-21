@@ -1,0 +1,26 @@
+{
+	"files": {
+		"proc/meminfo": "MemTotal:       16248000 kB\nMemFree:         8124000 kB\nMemAvailable:   12186000 kB\nBuffers:           20480 kB\n",
+		"etc/os-release": "PRETTY_NAME=\"Ubuntu 26.04 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"26.04\"\nVERSION=\"26.04 LTS (Resolute Raccoon)\"\nVERSION_CODENAME=resolute\nID=ubuntu\nID_LIKE=debian\nHOME_URL=\"https://www.ubuntu.com/\"\nSUPPORT_URL=\"https://help.ubuntu.com/\"\nBUG_REPORT_URL=\"https://bugs.launchpad.net/ubuntu/\"\nUBUNTU_CODENAME=resolute\n",
+		"proc/cpuinfo": "processor\t: 0\nvendor_id\t: GenuineIntel\ncpu family\t: 6\nmodel\t\t: 76\nmodel name\t: Intel(R) Core(TM) i5-8500T CPU @ 2.10GHz\nstepping\t: 4\ncpu MHz\t\t: 1440.000\ncache size\t: 1024 KB\nflags\t\t: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr\n\nprocessor\t: 1\nvendor_id\t: GenuineIntel\ncpu family\t: 6\nmodel\t\t: 76\nmodel name\t: Intel(R) Core(TM) i5-8500T CPU @ 2.10GHz\nstepping\t: 4\ncpu MHz\t\t: 1440.000\ncache size\t: 1024 KB\nflags\t\t: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr\n\n",
+		"sys/firmware/efi/fw_platform_size": "64\n",
+		"sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c": "hex:0600000001"
+	},
+	"dirs": [
+		"dev",
+		"sys/bus/usb/devices",
+		"sys/class/net/lo"
+	],
+	"links": {
+		"etc/systemd/system/display-manager.service": "/usr/lib/systemd/system/gdm3.service"
+	},
+	"commands": {
+		"uname -m": "x86_64\n",
+		"systemd-detect-virt --vm": "none\n",
+		"gnome-shell --version": "GNOME Shell 50.1\n",
+		"getconf PAGESIZE": "4096\n",
+		"df -Pm /": "Filesystem     1048576-blocks  Used Available Capacity Mounted on\n/dev/sda2               40000 20000     20000      50% /\n",
+		"df -Pm /boot": "Filesystem     1048576-blocks  Used Available Capacity Mounted on\n/dev/sda1                1600   800       800      50% /boot\n",
+		"mokutil --sb-state": "SecureBoot enabled\n"
+	}
+}

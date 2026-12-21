@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import hmac
 import glob
+import importlib.util
 import ipaddress
 import json
 import logging
@@ -52,6 +53,15 @@ def load_env(path: Path) -> dict:
 ENV           = load_env(BASE / '.env')
 CONFIG_FILE   = BASE / 'config.json'   # Your own extra tiles, edited by hand
 SETTINGS_FILE = BASE / 'settings.json' # Everything the Settings screen changes
+INSTALL_DIR   = Path('/usr/local/lib/acidtv') # Root-owned files install.sh leaves for the server to read
+PLATFORM_FILE = INSTALL_DIR / 'platform.json'    # What the installer found about the box
+DRIVERS_FILE  = INSTALL_DIR / 'xbox-drivers.json' # Which Xbox drivers ACID TV installed
+SYSTEM_ROOT   = Path('/')                        # Where /sys, /var/lib/dkms and the efivars are read from
+DRIVER_NAMES  = (('xone', 'xone', 'xone_gip'), ('xpadneo', 'hid-xpadneo', 'hid_xpadneo')) # Each driver's key in the state file, its DKMS module as system/xbox-drivers.sh names it, and its name once loaded
+DRIVER_KEYS   = ('/var/lib/shim-signed/mok/MOK.der', '/var/lib/dkms/mok.pub') # The Secure Boot keys system/xbox-drivers.sh knows, any other cert reads as no key
+DRIVER_BAD    = ['']                           # The problem last logged for the driver state file, so it is logged once
+PLATFORM_BAD  = ['']                           # The problem last logged for the platform record, so it is logged once
+READ_LIMIT    = 65536                       # Most bytes read of a file install.sh left
 PORT          = int(ENV.get('PORT') or 8080)
 PHONE_PORT    = int(ENV.get('PHONE_PORT') or PORT + 1)
 PHONE_LISTEN  = ENV.get('PHONE_LISTEN') or '0.0.0.0' # One address, like a VPN's, keeps the phone remote off the rest of the network
@@ -456,6 +466,16 @@ def detected() -> dict:
 	}
 
 
+def detector():
+	'''Load system/detect.py from beside this file, the one place the platform record is checked'''
+
+	spec   = importlib.util.spec_from_file_location('acidtv_detect', BASE / 'system/detect.py')
+	module = importlib.util.module_from_spec(spec)
+	spec.loader.exec_module(module)
+
+	return module
+
+
 def diagnostics() -> dict:
 	'''Health of every part of ACID TV for the Settings screen: (name, "ok", "warn" or "bad", detail) and recent log warnings'''
 
@@ -490,6 +510,16 @@ def diagnostics() -> dict:
 	check('RetroArch', 'ok' if found['retroarch'] else 'warn', f'{found["retroarch"]}, {found["cores"]} of {len(CONSOLES)} cores, {sum(found["consoles"].values())} console games' if found['retroarch'] else 'Not installed')
 	check('Video player', 'ok' if shutil.which('mpv') else 'bad', 'mpv installed' if shutil.which('mpv') else 'mpv is not installed, run install.sh again')
 
+	platform = read_platform()
+	if platform:
+		virt = '' if platform['virt'] in ('none', 'unknown') else f'{platform["virt"]} VM'
+		check('Platform', 'ok', f'{platform["tier"].capitalize()} tier, {platform["arch"]}, {platform["mem_total_kb"] / 1048576:.1f} GB, {platform["distro_name"]}, {virt or "bare metal"}')
+	else:
+		check('Platform', 'warn', 'Not recorded yet, run install.sh again')
+
+	if drivers := driver_state():
+		check('Xbox drivers', drivers[1], drivers[2])
+
 	folders = [(f'{label} folder', settings['media'].get(root)) for root, label in (('movies', 'Movies'), ('shows', 'Shows'), ('unsorted', 'Unsorted'))]
 	for name, path in [*folders, ('Music folder', settings['music']), ('ROMs folder', str(folder('roms')))]:
 		if not path:
@@ -503,7 +533,62 @@ def diagnostics() -> dict:
 
 	logs = runs('journalctl', '--user', '-u', 'acidtv', '-p', 'warning', '-b', '-n', '12', '--no-pager', '-o', 'short-iso')
 
-	return {'checks': checks, 'logs': [line for line in logs.splitlines() if not line.startswith('-- ')]} # Skip journalctl's "-- No entries --"
+	return {'checks': checks, 'platform': platform, 'logs': [line for line in logs.splitlines() if not line.startswith('-- ')]} # Skip journalctl's "-- No entries --"
+
+
+def driver_state() -> tuple[str, str, str] | None:
+	'''Whether the Xbox drivers ACID TV installed are working: (state, check, detail), None when it installed none. Reads, never writes'''
+
+	try:
+		with DRIVERS_FILE.open('rb') as f:
+			data = f.read(READ_LIMIT + 1)
+		if len(data) > READ_LIMIT:
+			raise ValueError('over 64 KB')
+		saved = json.loads(data.decode())
+		if type(saved) is not dict:
+			raise ValueError('not an object')
+	except FileNotFoundError:
+		return None
+	except (OSError, ValueError) as e: # UnicodeDecodeError and JSONDecodeError are ValueErrors
+		if DRIVER_BAD[0] != type(e).__name__:
+			DRIVER_BAD[0] = type(e).__name__
+			logging.warning(f'Xbox driver state file cannot be read: {type(e).__name__}')
+		return 'unreadable', 'warn', "Can't read the driver record, run install.sh again"
+
+	DRIVER_BAD[0] = ''
+	ours = {}
+
+	for name, dkms, module in DRIVER_NAMES:
+		entry   = saved.get(name) if isinstance(saved.get(name), dict) else {}
+		version = entry.get('version')
+		if entry.get('owned') is True:
+			ours[dkms] = (module, version if isinstance(version, str) and re.fullmatch(r'[A-Za-z0-9.+~-]{1,64}', version) else '')
+
+	if not ours:
+		return None
+	if any((SYSTEM_ROOT / 'sys/module' / module).exists() for module, _ in ours.values()):
+		return 'loaded', 'ok', 'Loaded'
+
+	release = os.uname().release
+	if not any(version and (SYSTEM_ROOT / 'var/lib/dkms' / name / version / release).exists() for name, (_, version) in ours.items()):
+		return 'not_built', 'bad', 'Not built for this kernel, run install.sh again'
+
+	cert = saved.get('cert') if saved.get('cert') in DRIVER_KEYS else ''
+
+	try:
+		on = (SYSTEM_ROOT / detector().EFIVAR).read_bytes()[4:5] == b'\x01'
+	except OSError:
+		on = False
+
+	if on and cert:
+		try:
+			answer = subprocess.run(['mokutil', '--test-key', cert], capture_output=True, text=True, timeout=5).stdout
+		except (OSError, subprocess.TimeoutExpired):
+			answer = ''
+		if 'is not enrolled' in answer or 'already in the enrollment request' in answer:
+			return 'waiting_key', 'warn', 'Built, waiting for the Secure Boot key: restart with a keyboard plugged in and pick Enroll MOK'
+
+	return 'built', 'ok', 'Built, loads when a controller connects'
 
 
 def fetch_json(url: str) -> dict:
@@ -1170,6 +1255,38 @@ def read_config() -> tuple:
 	CACHE['config'] = (stamp, (config, errors))
 
 	return config, errors
+
+
+def read_platform() -> dict:
+	'''The platform record install.sh saved, checked by system/detect.py, {} when it is missing or fails the check. Unknown keys are dropped'''
+
+	problem = ''
+
+	try:
+		with PLATFORM_FILE.open('rb') as f:
+			data = f.read(READ_LIMIT + 1)
+		if len(data) > READ_LIMIT:
+			raise ValueError('over 64 KB')
+		saved  = json.loads(data.decode())
+		detect = detector()
+		if type(saved) is dict:
+			saved = {key: value for key, value in saved.items() if key in detect.FIELDS}
+		detect.check_record(saved)
+		PLATFORM_BAD[0] = ''
+		return saved
+	except FileNotFoundError:
+		PLATFORM_BAD[0] = ''
+		return {}
+	except (OSError, ValueError) as e: # check_record raises ValueError naming the field, never its content
+		problem = re.sub(r"'[^']*'", '...', str(e))[:120] if str(e).startswith('platform record') else type(e).__name__
+	except Exception as e: # detect.py itself missing or broken: the page still works
+		problem = f'system/detect.py cannot be loaded: {type(e).__name__}'
+
+	if PLATFORM_BAD[0] != problem:
+		PLATFORM_BAD[0] = problem
+		logging.warning(f'platform record ignored: {problem}')
+
+	return {}
 
 
 def read_settings() -> dict:

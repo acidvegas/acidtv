@@ -105,7 +105,17 @@
 				<li>asks whether to make the PC act like a TV: log in by itself, no lock screen, no sleep, no blank screen and no notification popups</li>
 				<li>installs the BACK button helper as a system service</li>
 			</ul>
-			<p>Add <code>--yes</code> to answer yes to every question. Then log out and back in, or restart. ACID TV opens fullscreen and walks you through a quick setup on the TV.</p>
+			<p>It starts by showing what it found on the PC and every step that needs sudo, and saves that in <code>/usr/local/lib/acidtv/platform.json</code>. Flags:</p>
+			<table>
+				<tr><th>Flag</th><th>What it does</th></tr>
+				<tr><td><code>--yes</code></td><td>Answers yes to every question, except the Xbox drivers: <code>--yes</code> never installs them</td></tr>
+				<tr><td><code>--full</code>, <code>--light</code></td><td>Chooses the full or the light setup instead of the detected one <em>(the choice is recorded and doesn't change what gets installed yet; a Raspberry Pi with less than 3.5 GB of memory only goes ahead with <code>--light</code>)</em></td></tr>
+				<tr><td><code>--xbox-drivers</code></td><td>Installs the Xbox controller drivers without asking, see <a href="#controller">Game controller</a></td></tr>
+				<tr><td><code>--detect-only</code></td><td>Only shows what it found, installs nothing</td></tr>
+				<tr><td><code>--detect-only --dump FILE</code></td><td>Also writes an anonymised description of the PC to <code>FILE</code>, for bug reports</td></tr>
+				<tr><td><code>--remove-drivers</code></td><td>Removes the Xbox controller drivers ACID TV installed</td></tr>
+			</table>
+			<p>Then log out and back in, or restart. ACID TV opens fullscreen and walks you through a quick setup on the TV.</p>
 
 			<h2 id="update">Update</h2>
 			<pre><code>cd ~/acidtv
@@ -212,6 +222,8 @@ git pull
 
 			<h2 id="controller">Game controller</h2>
 			<p>Any controller the browser sees works on the home screen: the d-pad or left stick moves the highlight, A opens and B goes back. The controller is ignored while a game is in front, so it doesn't steer the menu behind your game.</p>
+			<p>For Xbox One and One S controllers over USB, the wireless dongle or Bluetooth, the installer can add the <a href="https://github.com/dlundqvist/xone">xone</a> <em>(USB and dongle)</em> and <a href="https://github.com/atar-axis/xpadneo">xpadneo</a> <em>(Bluetooth)</em> drivers. It asks, the answer is no unless you say yes, and <code>--yes</code> alone never installs them, use <code>--xbox-drivers</code>. Each is fetched at a pinned commit and built with DKMS. ACID TV only manages drivers it installed itself. xone turns off the kernel's <code>xpad</code> driver, so Xbox 360 controllers then need xpad-noone <em>(not installed)</em>, and it turns off the <code>mt76x2u</code> USB Wi-Fi driver. The original Xbox One controller <em>(model 1537)</em> has no Bluetooth.</p>
+			<p>With Secure Boot on, choose a one-time password, plug in a keyboard for the next restart and pick <strong>Enroll MOK</strong> in the blue MOK Manager screen. Running the installer again offers the key again, and <strong>Settings, Diagnostics</strong> shows "waiting for the Secure Boot key" until it is enrolled. In a VM, pass the dongle through and enroll at the VM's console. Undo it with <code>./install.sh --remove-drivers</code>: it removes the DKMS modules, the blacklist so <code>xpad</code> works again, the dongle firmware and, if you say so, the key.</p>
 
 			<h2 id="screensaver">Screensaver</h2>
 			<p>After five minutes without input the home screen turns into a screensaver that changes mode every ten seconds. There are 24 modes, from a bouncing logo and synthwave grid to plasma, Julia sets, the matrix and scrolling ANSI art. Every mode shows the ACID TV logo and the time. Any button wakes it, and that first press doesn't do anything else. Click the ACID TV title to preview it.</p>
@@ -231,6 +243,8 @@ git pull
 				<tr><td><code>system/</code></td><td>The systemd services, autostart entry, kiosk script, BACK helper and Firefox and mpv settings</td></tr>
 				<tr><td><code>gnome/</code></td><td>The ACID TV GNOME Shell extension and the optional voice typing extension</td></tr>
 				<tr><td><code>docs/</code></td><td>This site and the demo's sample data</td></tr>
+				<tr><td><code>system/detect.py</code></td><td>Looks at the PC for the installer and writes the box record</td></tr>
+				<tr><td><code>tests/</code></td><td>The tests: <code>python3 -m unittest discover -s tests</code> and <code>node --test 'tests/web/*.test.mjs'</code></td></tr>
 			</table>
 
 			<h2 id="how">How it works</h2>
