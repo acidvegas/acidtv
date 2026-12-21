@@ -99,8 +99,19 @@ case "$1" in
 		done ;;
 	dkms)
 		[ "$2 $4" = "${FAKE_DKMS_FAIL:-}" ] && exit 1 ;;
-	mokutil)
-		[ -n "${FAKE_IMPORT_FAIL:-}" ] && exit 1 ;;
+	mokutil) # --test-key answers $FAKE_KEY_STATE, and $FAKE_KEY_AFTER once right after an import
+		case "$2" in
+			--test-key)
+				if [ -e "$FAKE_OUT/imported" ]; then
+					rm -f "$FAKE_OUT/imported"
+					echo "$3 ${FAKE_KEY_AFTER:-is already in the enrollment request}"
+				else
+					echo "$3 ${FAKE_KEY_STATE:-is already enrolled}"
+				fi ;;
+			--import)
+				[ -n "${FAKE_IMPORT_FAIL:-}" ] && exit 1
+				: > "$FAKE_OUT/imported" ;;
+		esac ;;
 	tar)
 		cat > "$FAKE_OUT/tar$(printf %s "$last" | tr / _)"
 		echo @@SUDO@@
@@ -127,7 +138,6 @@ while [ $# -gt 1 ]; do
 	shift
 done
 cp "${FAKE_BIN_FILE:-$archive}" "$folder/$1"'''
-MOKUTIL_FAKE = '[ "$1" = --test-key ] && echo "$2 ${FAKE_KEY_STATE:-is already enrolled}"\nexit 0'
 
 
 class XboxDriverTests(SandboxedTestCase):
@@ -140,7 +150,7 @@ class XboxDriverTests(SandboxedTestCase):
 			(self.src / relative).parent.mkdir(parents=True, exist_ok=True)
 			(self.src / relative).write_text(text)
 		self.cab = self.write('a cabinet file')
-		for name, body in (('git', GIT_FAKE), ('dkms', DKMS_FAKE), ('sudo', SUDO_FAKE), ('uname', UNAME_FAKE), ('curl', CURL_FAKE), ('bsdtar', BSDTAR_FAKE), ('mokutil', MOKUTIL_FAKE)):
+		for name, body in (('git', GIT_FAKE), ('dkms', DKMS_FAKE), ('sudo', SUDO_FAKE), ('uname', UNAME_FAKE), ('curl', CURL_FAKE), ('bsdtar', BSDTAR_FAKE)):
 			self.shell_fake(name, body)
 
 	def write(self, text: str, name: str | None = None):
@@ -184,7 +194,7 @@ class XboxDriverTests(SandboxedTestCase):
 
 	def key(self, secure_boot: str = 'no', virt: str = 'none', tty: bool = False, without: tuple[str, ...] = (), **env: str):
 		'''
-		Run the key subcommand and return the ScriptResult, the fake mokutil answers --test-key with $FAKE_KEY_STATE
+		Run the key subcommand and return the ScriptResult, sudo mokutil --test-key answers $FAKE_KEY_STATE, and $FAKE_KEY_AFTER right after an import
 
 		:param secure_boot: yes, no or unknown
 		:param virt: systemd-detect-virt's answer
@@ -692,7 +702,7 @@ class XboxDriverTests(SandboxedTestCase):
 		self.put('var/lib/dkms/mok.pub')
 		result = self.key(secure_boot='yes', tty=True, FAKE_KEY_STATE='is not enrolled')
 		self.assertEqual(result.returncode, 0, result.stdout)
-		self.assertIn(['mokutil', '--test-key', DKMS_KEY], result.calls)
+		self.assertIn(['sudo', 'mokutil', '--test-key', DKMS_KEY], result.calls) # As root: MokListRT can be root-only
 		self.assertEqual([c for c in result.calls if '--import' in c], [['sudo', 'mokutil', '--import', '/var/lib/dkms/mok.pub']])
 		self.assertIn('plug in a keyboard for the next restart', result.stdout.lower())
 		for note in KEY_NOTES:
@@ -723,7 +733,7 @@ class XboxDriverTests(SandboxedTestCase):
 		self.put(SHIM_KEY)
 		self.put(DKMS_KEY)
 		result = self.key(secure_boot='yes', tty=True, FAKE_KEY_STATE='is not enrolled')
-		self.assertIn(['mokutil', '--test-key', SHIM_KEY], result.calls)
+		self.assertIn(['sudo', 'mokutil', '--test-key', SHIM_KEY], result.calls)
 		self.assertEqual(self.imports(result), [['sudo', 'mokutil', '--import', SHIM_KEY]])
 		self.assertEqual(self.saved_state(result)['cert'], SHIM_KEY)
 
@@ -733,7 +743,7 @@ class XboxDriverTests(SandboxedTestCase):
 		result = self.key(secure_boot='yes', tty=True, FAKE_KEY_STATE='is already enrolled')
 		self.assertEqual((result.returncode, result.stdout), (0, ''))
 		self.assertEqual(self.imports(result), [])
-		self.assertEqual([c for c in result.calls if c[0] == 'sudo'], []) # The record already names the key
+		self.assertEqual(self.sudo(result), [['mokutil', '--test-key', DKMS_KEY]]) # Only the check: the record already names the key
 
 	def test_pending_request_repeats_the_restart_steps(self):
 		self.put(DKMS_KEY)
@@ -793,6 +803,23 @@ class XboxDriverTests(SandboxedTestCase):
 		result = self.key(secure_boot='yes', tty=True, FAKE_KEY_STATE='is not enrolled', FAKE_IMPORT_FAIL='1')
 		self.assertEqual(result.returncode, 1)
 		self.assertIn('not enrolled', result.stdout)
+		self.assertFalse(any(c[-1] == STATE for c in result.calls))
+
+	def test_import_of_a_key_already_enrolled_is_not_ours(self):
+		self.put(DKMS_KEY)
+		result = self.key(secure_boot='yes', tty=True, FAKE_KEY_STATE='is not enrolled', FAKE_KEY_AFTER='is already enrolled')
+		self.assertEqual(result.returncode, 0, result.stdout)
+		self.assertEqual(self.imports(result), [['sudo', 'mokutil', '--import', DKMS_KEY]])
+		self.assertEqual(self.sudo(result).count(['mokutil', '--test-key', DKMS_KEY]), 2) # Checked again after the import
+		self.assertFalse(self.saved_state(result)['enrolled_by_us'])
+		self.assertNotIn('Restart to enroll', result.stdout)
+		self.assertIn('already enrolled, nothing to do at the next restart', result.stdout)
+
+	def test_import_that_leaves_no_request_fails(self):
+		self.put(DKMS_KEY)
+		result = self.key(secure_boot='yes', tty=True, FAKE_KEY_STATE='is not enrolled', FAKE_KEY_AFTER='is not enrolled')
+		self.assertEqual(result.returncode, 1)
+		self.assertNotIn('Restart to enroll', result.stdout)
 		self.assertFalse(any(c[-1] == STATE for c in result.calls))
 
 	def test_enrolled_by_us_follows_the_key(self):

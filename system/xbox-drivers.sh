@@ -199,7 +199,7 @@ secure_boot_key() {
 		echo '  Secure Boot is on but no signing key was found, so the drivers will not load'
 		return 1
 	fi
-	answer=$(mokutil --test-key "$cert" 2>/dev/null)
+	answer=$(sudo mokutil --test-key "$cert" 2>/dev/null) # As root: MokListRT can be root-only, and unread it looks not enrolled
 	case "$answer" in
 		*'already in the enrollment request'*)
 			echo '  The Secure Boot key is waiting to be enrolled at the next restart.'
@@ -216,8 +216,20 @@ secure_boot_key() {
 					echo '  the Secure Boot key was not enrolled, run ./install.sh --xbox-drivers again to retry'
 					return 1
 				fi
-				KEY_IMPORTED=1
-				echo '  Restart to enroll the Secure Boot key, the Xbox drivers load after that.'
+				# Ours only when the import left a request: mokutil skips a key already enrolled and still succeeds
+				case "$(sudo mokutil --test-key "$cert" 2>/dev/null)" in
+					*'already in the enrollment request'*)
+						KEY_IMPORTED=1
+						echo '  Restart to enroll the Secure Boot key, the Xbox drivers load after that.'
+						;;
+					*'is already enrolled'*)
+						echo '  The Secure Boot key is already enrolled, nothing to do at the next restart.'
+						;;
+					*)
+						echo '  the Secure Boot key was not enrolled, run ./install.sh --xbox-drivers again to retry'
+						return 1
+						;;
+				esac
 			fi
 			;;
 		*)
