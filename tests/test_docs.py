@@ -16,7 +16,7 @@ class TestDocs(SandboxedTestCase):
 
 	def test_readme_lists_the_tests_and_credits_the_drivers(self):
 		text = (REPO / 'README.md').read_text()
-		for needle in ('python3 -m unittest discover -s tests', "node --test 'tests/web/*.test.mjs'", 'tests/vm/run.sh --scratch', '| `tests/`', 'xone', 'xpadneo', 'GPL-2.0', 'GPL-3.0', '--remove-drivers', 'plug in a keyboard'):
+		for needle in ('python3 -m unittest discover -s tests', "node --test 'tests/web/*.test.mjs'", 'tests/vm/run.sh --scratch', '| `tests/`', 'xone', 'xpadneo', 'GPL-2.0, source headers: or later', 'kernel module GPL-2.0-only, the rest GPL-3.0-or-later', '--remove-drivers', 'plug in a keyboard'):
 			self.assertIn(needle, text)
 
 	def test_sources_list_each_driver_at_its_pinned_commit(self):

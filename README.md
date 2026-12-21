@@ -75,7 +75,7 @@ It first looks at the PC and shows what it found and every step that needs sudo,
 | Flag | What it does |
 | ---- | ------------ |
 | `--yes` | Answers yes to every question, except the Xbox drivers: `--yes` never installs them |
-| `--full` / `--light` | Chooses the full or the light setup instead of the one it detected *(only recorded for now, it doesn't change what gets installed yet)* |
+| `--full` / `--light` | Chooses the full or the light setup instead of the one it detected *(the choice is recorded and doesn't change what gets installed yet; a Raspberry Pi with less than 3.5 GB of memory only goes ahead with `--light`)* |
 | `--xbox-drivers` | Installs the Xbox controller drivers without asking, see [Xbox controllers](#xbox-controllers) |
 | `--detect-only` | Only shows what it found, installs nothing |
 | `--detect-only --dump FILE` | Also writes an anonymised description of the PC to `FILE`, for bug reports |
@@ -180,7 +180,7 @@ The tests cannot touch the machine they run on and refuse to run as root. Two op
 - ANSI art fonts in `web/data/ansi.json` are TheDraw fonts from the [tdfiglet](https://github.com/tat3r/tdfiglet) collection
 - Weather and location lookups by [Open-Meteo](https://open-meteo.com/)
 - QR codes drawn with [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) by Kazuhiko Arase *(MIT, `web/vendor/qrcode.js`)*
-- [xone](https://github.com/dlundqvist/xone) *(GPL-2.0)* and [xpadneo](https://github.com/atar-axis/xpadneo) *(GPL-3.0)*, the Xbox controller drivers, are fetched and built on the PC when you ask for them, not included. The wireless dongle firmware is under Microsoft's terms, downloaded on the PC and never redistributed *(see [web/tvos/SOURCES.md](web/tvos/SOURCES.md))*
+- [xone](https://github.com/dlundqvist/xone) *(GPL-2.0, source headers: or later)* and [xpadneo](https://github.com/atar-axis/xpadneo) *(kernel module GPL-2.0-only, the rest GPL-3.0-or-later)*, the Xbox controller drivers, are fetched and built on the PC when you ask for them, not included. The wireless dongle firmware is under Microsoft's terms, downloaded on the PC and never redistributed *(see [web/tvos/SOURCES.md](web/tvos/SOURCES.md))*
 - Streaming service logos are trademarks of their owners, used only to link to their sites
 
 ---
