@@ -117,6 +117,21 @@ class TestSandbox(ProbeCase):
 		for line in ('reboot', 'systemctl reboot', 'shutdown -h now', 'systemctl poweroff'):
 			self.assertProbeFails(lambda t, line=line: t.run_script(t.write_sh(line)), line.split()[0])
 
+	def test_kill_in_a_script_fails_the_test(self):
+		for line in ('kill -9 1', 'env kill -9 1', "sh -c 'kill -9 1'", "sh -c 'kill -9 \"$1\"' sh 1"):
+			self.assertProbeFails(lambda t, line=line: t.run_script(t.write_sh(line)), 'kill -9 1')
+
+	def test_rm_outside_temp_in_a_script_fails_the_test(self):
+		for path in ('/acidtv-probe-missing', '"$HOME/../../acidtv-probe-missing"', 'acidtv-probe-missing/../../acidtv-probe-missing'):
+			self.assertProbeFails(lambda t, path=path: t.run_script(t.write_sh(f'rm -rf "$HOME/inside" {path}')), 'acidtv-probe-missing')
+
+	def test_rm_inside_temp_removes_only_there(self):
+		result = self.run_script(self.write_sh('mkdir -p "$HOME/d/e" && touch "$HOME/d/e/f" && ln -s /usr "$HOME/d/usr" && rm -rf "$HOME/d" && echo gone'))
+		self.assertEqual(result.stdout, 'gone\n')
+		self.assertFalse((self.home / 'd').exists())
+		self.assertTrue(Path('/usr/bin').is_dir())
+		self.assertIn(['rm', '-rf', str(self.home / 'd')], result.calls)
+
 	def test_sudo_in_a_script_never_runs_anything(self):
 		result = self.run_script(self.write_sh('sudo touch "$HOME/made-by-root"'))
 		self.assertFalse((self.home / 'made-by-root').exists())
@@ -130,6 +145,26 @@ class TestSandbox(ProbeCase):
 		server = self.load_server()
 		for name in ('SETTINGS_FILE', 'CONFIG_FILE', 'RUNTIME', 'FOCUS_FILE', 'HELPER', 'REMOTE_SOCKET', 'HOME', 'STEAM_ART', 'CUSTOM_LOGOS', 'ANSI_DIR'):
 			self.assertTrue(getattr(server, name).is_relative_to(self.tmp), name)
+
+	def test_load_server_never_reads_the_repository_env(self):
+		repo_env, asked     = REPO / '.env', []
+		is_file, read_text = Path.is_file, Path.read_text
+
+		def fake_is_file(path):
+			asked.append(path)
+			return path == repo_env or is_file(path)
+
+		def fake_read_text(path, *args, **kwargs):
+			asked.append(path)
+			return 'PORT=9999\nPHONE_LISTEN=0.0.0.0\n' if path == repo_env else read_text(path, *args, **kwargs)
+
+		with mock.patch.object(Path, 'is_file', fake_is_file), mock.patch.object(Path, 'read_text', fake_read_text):
+			server = self.load_server()
+		self.assertNotIn(repo_env, asked)
+		self.assertIn(self.tmp / 'acidtv/.env', asked)
+		self.assertEqual(server.ENV, {})
+		self.assertEqual((server.PORT, server.PHONE_LISTEN), (8080, '0.0.0.0'))
+		self.assertEqual(server.WEB, REPO / 'web')
 
 	def test_refuses_to_run_as_root(self):
 		with mock.patch('os.geteuid', return_value=0):

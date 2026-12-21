@@ -5,6 +5,7 @@ import asyncio
 import builtins
 import fcntl
 import functools
+import importlib.machinery
 import importlib.util
 import inspect
 import io
@@ -32,8 +33,9 @@ from unittest      import mock
 
 REPO         = Path(__file__).resolve().parent.parent
 SYSTEM_PATH  = '/usr/bin:/bin' # Where the real tools in SAFE_TOOLS are looked up
-SAFE_TOOLS   = ('awk', 'basename', 'cat', 'chmod', 'cmp', 'cp', 'cut', 'date', 'dirname', 'env', 'expr', 'find', 'grep', 'head', 'id', 'kill', 'ln', 'ls', 'mkdir', 'mktemp', 'mv', 'od', 'pgrep', 'printf', 'python3', 'readlink', 'rm', 'rmdir', 'sed', 'sh', 'sha256sum', 'sha512sum', 'sleep', 'sort', 'stat', 'tail', 'tar', 'tee', 'test', 'touch', 'tr', 'true', 'false', 'wc', 'xargs') # Real tools scripts may run
+SAFE_TOOLS   = ('awk', 'basename', 'cat', 'chmod', 'cmp', 'cp', 'cut', 'date', 'dirname', 'env', 'expr', 'find', 'grep', 'head', 'id', 'ln', 'ls', 'mkdir', 'mktemp', 'mv', 'od', 'pgrep', 'printf', 'python3', 'readlink', 'rmdir', 'sed', 'sh', 'sha256sum', 'sha512sum', 'sleep', 'sort', 'stat', 'tail', 'tar', 'tee', 'test', 'touch', 'tr', 'true', 'false', 'wc', 'xargs') # Real tools scripts may run, sh is a wrapper that keeps the kill fake
 SAFE         = {tool: shutil.which(tool, path=SYSTEM_PATH) for tool in SAFE_TOOLS}
+REAL_RM      = shutil.which('rm', path=SYSTEM_PATH) # Run by the rm fake, only for paths inside the temp folder
 DEVICES_OK   = ('/dev/null', '/dev/zero', '/dev/urandom')
 LOOPBACK     = (None, '127.0.0.1', '::1', 'localhost') # Hosts tests may connect to or look up, None is getaddrinfo's own loopback
 WRITE_MODES  = set('wax+')
@@ -122,6 +124,7 @@ esac
 echo @@SUDO@@
 exit $status''',
 	'git'        : VIOLATION,
+	'kill'       : VIOLATION,
 	'reboot'     : VIOLATION,
 	'shutdown'   : VIOLATION,
 	'poweroff'   : VIOLATION,
@@ -142,6 +145,35 @@ esac''',
 	'gsettings'  : '[ "$*" = "get org.gnome.shell enabled-extensions" ] && echo "@as []"\nexit 0',
 	**{name: 'exit 0' for name in ('apt-get', 'snap', 'flatpak', 'curl', 'wget', 'unzip', 'bsdtar', 'dkms', 'mokutil', 'modprobe', 'udevadm', 'busctl', 'gdbus', 'dbus-send', 'dbus-run-session', 'loginctl', 'update-initramfs', 'ufw', 'systemd-run', 'systemd-detect-virt', 'getconf', 'journalctl', 'wpctl', 'pw-dump', 'ssh', 'scp', 'ssh-keygen', 'qemu-system-x86_64', 'qemu-img', 'xorriso', 'genisoimage')},
 }
+
+KILL_GUARD   = 'kill() { @KILL@ "$@"; }' # kill is a shell builtin, PATH alone cannot replace it, this function sends it to the fake
+SH_WRAPPER   = '''#!/bin/sh
+guard=@GUARD@
+case "$1" in
+	-c)    shift; command=$1; shift; exec /bin/sh -c "$guard
+$command" "$@" ;;
+	-*|'') exec /bin/sh "$@" ;;
+	*)     exec /bin/sh -c "$guard
+. \\"\\$0\\"" "$@" ;;
+esac
+'''
+RM_FAKE      = '''
+ended=
+for arg in "$@"; do
+	if [ -z "$ended" ]; then
+		case "$arg" in --) ended=1; continue ;; -?*) continue ;; esac
+	fi
+	name=$(@BASENAME@ -- "$arg")
+	case "$name" in
+		.|..|/) real=$(@READLINK@ -m -- "$arg") ;;
+		*)      real=$(@READLINK@ -m -- "$(@DIRNAME@ -- "$arg")")/$name ;;
+	esac
+	case "$real" in
+		@TMP@/?*) ;;
+		*) echo "VIOLATION rm $arg" >> "$FAKE_LOG"; exit 1 ;;
+	esac
+done
+exec @RM@ "$@"'''
 
 
 class SandboxViolation(Exception):
@@ -404,10 +436,15 @@ class SandboxedTestCase(unittest.TestCase):
 			(self.tmp / relative).parent.mkdir(parents=True, exist_ok=True)
 		(self.tmp / 'fake.log').touch()
 		for tool, path in SAFE.items():
-			if path:
+			if path and tool != 'sh':
 				(self.safe / tool).symlink_to(path)
 		for name, body in SHELL_FAKES.items():
 			self.shell_fake(name, body)
+
+		self._kill_guard = KILL_GUARD.replace('@KILL@', shlex.quote(str(self.bin / 'kill')))
+		(self.safe / 'sh').write_text(SH_WRAPPER.replace('@GUARD@', shlex.quote(self._kill_guard)))
+		(self.safe / 'sh').chmod(0o755)
+		self.shell_fake('rm', RM_FAKE.replace('@TMP@', shlex.quote(str(self.tmp))).replace('@RM@', shlex.quote(REAL_RM)).replace('@BASENAME@', shlex.quote(SAFE['basename'])).replace('@READLINK@', shlex.quote(SAFE['readlink'])).replace('@DIRNAME@', shlex.quote(SAFE['dirname'])))
 
 		self._patch_environment()
 		self._patch_processes()
@@ -709,8 +746,19 @@ class SandboxedTestCase(unittest.TestCase):
 		:param relpath: file relative to the repository
 		'''
 
-		name   = 'sandboxed_' + re.sub(r'\W', '_', Path(relpath).stem) + f'_{next(MODULES)}'
-		spec   = importlib.util.spec_from_file_location(name, REPO / relpath)
+		return self._import(REPO / relpath, REPO / relpath)
+
+	def _import(self, source: Path, location: Path) -> types.ModuleType:
+		'''
+		Import source fresh under a unique module name, as if it were the file at location
+
+		:param source: file whose code runs
+		:param location: what the module sees as its __file__
+		'''
+
+		name   = 'sandboxed_' + re.sub(r'\W', '_', source.stem) + f'_{next(MODULES)}'
+		loader = importlib.machinery.SourceFileLoader(name, str(source))
+		spec   = importlib.util.spec_from_file_location(name, location, loader=loader)
 		module = importlib.util.module_from_spec(spec)
 
 		sys.modules[name] = module
@@ -720,9 +768,11 @@ class SandboxedTestCase(unittest.TestCase):
 		return module
 
 	def load_server(self) -> types.ModuleType:
-		'''Import acidtv.py with every path it writes moved into the temp folder'''
+		'''Import acidtv.py as if it lived in tmp/acidtv, so it reads an empty .env there, never the repository's, with every path it writes moved into the temp folder'''
 
-		server = self.load('acidtv.py')
+		(self.tmp / 'acidtv/.env').touch()
+		server = self._import(REPO / 'acidtv.py', self.tmp / 'acidtv/acidtv.py')
+		self._patch(server, 'WEB', REPO / 'web') # The pages it serves, only read
 
 		for name, relative in SERVER_PATHS.items():
 			if hasattr(server, name):
@@ -759,7 +809,7 @@ class SandboxedTestCase(unittest.TestCase):
 
 		script  = REPO / script
 		log     = self.tmp / 'fake.log'
-		command = {'sh': ['/bin/sh', str(script), *args], 'python3': [sys.executable, '-I', str(script), *args]}[interpreter]
+		command = {'sh': ['/bin/sh', '-c', self._kill_guard + '\n. "$0"', str(script), *args], 'python3': [sys.executable, '-I', str(script), *args]}[interpreter]
 
 		if syntax_only:
 			command = ['/bin/sh', '-n', str(script)]
