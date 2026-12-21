@@ -16,7 +16,7 @@
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 REPO=$(cd "$HERE/../.." && pwd -P)
-IMAGE_URL='https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2'
+IMAGE_URL='https://cloud.debian.org/images/cloud/trixie/latest/debian-13-generic-amd64.qcow2' # Debian's own kernel: the genericcloud one has no USB, and xone does not build
 RECORD=/usr/local/lib/acidtv/platform.json
 STATE=/usr/local/lib/acidtv/xbox-drivers.json
 GRACE=10      # Seconds qemu gets after TERM before KILL

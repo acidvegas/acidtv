@@ -48,7 +48,7 @@ exec /usr/bin/setsid "$@"
 
 VM_RUNNER   = 'tests/vm/run.sh'
 VM_CHECKER  = 'tests/vm/check.py'
-IMAGE_NAME  = 'debian-13-genericcloud-amd64.qcow2'
+IMAGE_NAME  = 'debian-13-generic-amd64.qcow2'
 VM_CHECKS   = ['PASS install', 'PASS record', 'PASS detect-only', 'PASS rerun', 'PASS drivers-dry']
 QEMU = '''
 pidfile=
@@ -76,7 +76,7 @@ case "$url" in
 	*/SHA512SUMS)
 		sum=$(printf 'not a real image' | sha512sum | cut -d ' ' -f 1)
 		[ -z "${FAKE_BAD_SUM:-}" ] || sum=$(printf '%0128d' 0)
-		printf '%0128d  other-image.raw\\n%s  debian-13-genericcloud-amd64.qcow2\\n' 1 "$sum" > "$out"
+		printf '%0128d  other-image.raw\\n%s  debian-13-generic-amd64.qcow2\\n' 1 "$sum" > "$out"
 		;;
 	*)
 		printf 'not a real image' > "$out"
@@ -534,6 +534,14 @@ class VMHarnessTests(SandboxedTestCase):
 		self.assertIn(['-b', str(cache / IMAGE_NAME)], [c[i:i + 2] for c in result.calls if c[0] == 'qemu-img' for i in range(len(c))])
 		self.assertEqual(list(self.scratch.iterdir()), [])
 		self.assertEqual(sorted(p.name for p in cache.iterdir()), ['SHA512SUMS', IMAGE_NAME])
+
+	def test_vm_boots_the_generic_image_whose_kernel_has_usb(self):
+		# The genericcloud image's kernel has no USB support, so xone, a USB driver, cannot build in it
+		result = self.vm('--scratch', str(self.scratch))
+		folder = 'https://cloud.debian.org/images/cloud/trixie/latest'
+
+		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+		self.assertEqual([c[-1] for c in result.calls if c[0] == 'curl'], [f'{folder}/SHA512SUMS', f'{folder}/debian-13-generic-amd64.qcow2'])
 
 	def test_vm_image_checksum_mismatch_stops_before_boot(self):
 		result = self.vm('--scratch', str(self.scratch), FAKE_BAD_SUM='1')
