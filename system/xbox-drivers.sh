@@ -201,9 +201,9 @@ fail() {
 	FAILED="${FAILED:+$FAILED, }$1"
 }
 
-# listed <module> - print every version DKMS lists for the module, in any state, for any kernel
+# listed <module> - print every version DKMS lists for the module, in any state, for any kernel: xone/0.5.8, ... from dkms 3, xone, 0.5.8, ... or xone, 0.5.8: added from dkms 2
 listed() {
-	dkms status -m "$1" 2>/dev/null | sed -n -e "s|^$1/\([^,:]*\)[,:].*|\1|p" -e "s|^$1, \([^,]*\),.*|\1|p" | sort -u
+	dkms status -m "$1" 2>/dev/null | sed -n -e "s|^$1/\([^,:]*\)[,:].*|\1|p" -e "s|^$1, \([^,:]*\)[,:].*|\1|p" | sort -u
 }
 
 # installed_here <module> <version> - DKMS lists that version as installed for the running kernel
@@ -388,6 +388,15 @@ driver() {
 		return 1
 	fi
 	set_record "$name" 1 "$version"
+	# After an upgrade, only the exact version ACID TV recorded is removed, so a later run does not take it for someone else's
+	if [ -n "$recorded" ] && [ "$recorded" != "$version" ]; then
+		if sudo dkms remove -m "$module" -v "$recorded" --all && sudo rm -rf "/usr/src/$module-$recorded"; then
+			echo "  removed $name $recorded, replaced by $version"
+		else
+			echo "  could not remove $name $recorded, the next run leaves $name alone until it is removed: sudo dkms remove -m $module -v $recorded --all"
+			fail "removing $name $recorded"
+		fi
+	fi
 	# Placed after the build, so a failed build never leaves xpad blacklisted with nothing in its place
 	if ! place_configs "$module" "$version"; then
 		echo "  could not place the $name config files"

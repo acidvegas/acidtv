@@ -76,9 +76,9 @@ while [ $# -gt 0 ]; do
 	shift
 done
 printf '%s\\n' "${FAKE_DKMS_STATUS:-}" | while IFS= read -r line; do
-	case "$line" in "$module/"*) ;; *) continue ;; esac
+	case "$line" in "$module/"*|"$module, "*) ;; *) continue ;; esac
 	if [ -n "$version" ]; then
-		case "$line" in "$module/$version,"*|"$module/$version:"*) ;; *) continue ;; esac
+		case "$line" in "$module/$version,"*|"$module/$version:"*|"$module, $version,"*|"$module, $version:"*) ;; *) continue ;; esac
 	fi
 	echo "$line"
 done'''
@@ -564,6 +564,46 @@ class XboxDriverTests(SandboxedTestCase):
 		result = self.drivers(FAKE_DKMS_STATUS=f'xone/0.5.7, {KERNEL}, x86_64: installed')
 		self.assertIn(['sudo', 'dkms', 'install', '-m', 'xone', '-v', '0.5.8', '-k', KERNEL], result.calls)
 		self.assertEqual(self.saved_state(result)['xone'], {'owned': True, 'version': '0.5.8', 'firmware': True})
+
+	def test_upgrade_removes_the_old_owned_version_and_the_next_run_is_up_to_date(self):
+		self.put_state(xone='0.5.7')
+		self.put_firmware()
+		self.put_configs()
+		first = self.drivers(FAKE_DKMS_STATUS=f'xone/0.5.7, {KERNEL}, x86_64: installed\nhid-xpadneo/v0.10.5, {KERNEL}, x86_64: installed')
+		self.assertEqual(first.returncode, 0, first.stdout)
+		install = first.calls.index(['sudo', 'dkms', 'install', '-m', 'xone', '-v', '0.5.8', '-k', KERNEL])
+		remove  = first.calls.index(['sudo', 'dkms', 'remove', '-m', 'xone', '-v', '0.5.7', '--all'])
+		self.assertLess(install, remove)
+		self.assertIn(['sudo', 'rm', '-rf', '/usr/src/xone-0.5.7'], first.calls)
+		self.assertFalse(any(c[:3] == ['sudo', 'dkms', 'remove'] and 'hid-xpadneo' in c for c in first.calls))
+
+		self.put(STATE, first.saved(STATE))
+		second = self.drivers(FAKE_DKMS_STATUS=f'xone/0.5.8, {KERNEL}, x86_64: installed\nhid-xpadneo/v0.10.5, {KERNEL}, x86_64: installed')
+		self.assertEqual(second.returncode, 0, second.stdout)
+		self.assertIn('xone 0.5.8 is already installed', second.stdout)
+		self.assertNotIn('not by ACID TV', second.stdout)
+		self.assertFalse([c for c in second.calls if c[0] == 'git' or c[:2] == ['sudo', 'dkms']])
+
+	def test_failed_upgrade_keeps_the_old_version(self):
+		self.put_state(xone='0.5.7')
+		self.put_firmware()
+		result = self.drivers(FAKE_DKMS_STATUS=f'xone/0.5.7, {KERNEL}, x86_64: installed', FAKE_DKMS_FAIL='build xone')
+		self.assertEqual(result.returncode, 1)
+		self.assertFalse(any(c[:3] == ['sudo', 'dkms', 'remove'] or c[-1] == '/usr/src/xone-0.5.7' for c in result.calls))
+		self.assertFalse(any(c[-1] == STATE for c in result.calls)) # The record stays owned at 0.5.7
+
+	def test_only_the_recorded_version_is_removed(self):
+		self.put_state(xone='0.5.7')
+		self.put_firmware()
+		result = self.drivers(FAKE_DKMS_STATUS=f'xone/0.5.6, 6.1.0-18-amd64, x86_64: installed\nxone/0.5.7, {KERNEL}, x86_64: installed')
+		self.assertIn('xone 0.5.6 is installed, not by ACID TV', result.stdout)
+		self.assertFalse(any(c[:3] == ['sudo', 'dkms', 'remove'] for c in result.calls))
+
+	def test_unowned_driver_in_dkms_2_format_is_left_alone(self):
+		for status in ('xone, 0.5.8: added', f'xone, 0.5.8, {KERNEL}, x86_64: installed'):
+			result = self.drivers(FAKE_DKMS_STATUS=status)
+			self.assertIn('xone is already installed, not by ACID TV, leaving it alone', result.stdout, status)
+			self.assertFalse(any('xone' in ' '.join(c) for c in result.calls if c[0] in ('git', 'sudo', 'curl') and c[-1] != STATE), status)
 
 	def test_nothing_built_writes_no_state(self):
 		result = self.drivers(FAKE_FETCH_FAIL=XONE_URL, FAKE_HEAD_XPADNEO='0' * 40)
