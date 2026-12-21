@@ -17,3 +17,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Python tests
         run: python3 -m unittest discover -s tests -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Page and extension guards
+        run: node --test 'tests/web/*.test.mjs'
