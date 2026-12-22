@@ -17,6 +17,11 @@
 		{"id": "acid-scrabble",   "name": "Scrabble",     "url": "https://scrabble.acid.vegas/",   "art": "https://arcade.acid.vegas/static/games/scrabble.png"},
 		{"id": "acid-wordle",     "name": "Wordle",       "url": "https://wordle.acid.vegas/?remote=1", "art": "https://arcade.acid.vegas/static/games/wordle.png"},
 		{"id": "acid-maze",       "name": "Maze",         "url": "https://maze.acid.vegas/?remote=1",   "art": "https://arcade.acid.vegas/static/games/maze.png"},
-		{"id": "acid-wallstreet", "name": "Wall Street",  "url": "https://wallstreet.acid.vegas/", "art": "https://arcade.acid.vegas/static/games/wallstreet.png"}
+		{"id": "acid-wallstreet", "name": "Wall Street",  "url": "https://wallstreet.acid.vegas/", "art": "https://arcade.acid.vegas/static/games/wallstreet.png"},
+		{"id": "acid-horses",     "name": "Horse Racing", "url": "https://horses.acid.vegas/",     "art": "https://arcade.acid.vegas/static/games/horses.png"},
+		{"id": "acid-snake",      "name": "Snake",        "url": "https://snake.acid.vegas/?remote=1",  "art": "https://arcade.acid.vegas/static/games/snake.png"},
+		{"id": "acid-shooter",    "name": "Shooter",      "url": "https://shooter.acid.vegas/",    "art": "https://arcade.acid.vegas/static/games/shooter.png"},
+		{"id": "acid-pool",       "name": "Pool",         "url": "https://pool.acid.vegas/",       "art": "https://arcade.acid.vegas/static/games/pool.png"},
+		{"id": "acid-cartel",     "name": "Acid Cartel",  "url": "https://cartel.acid.vegas/",     "art": "https://arcade.acid.vegas/static/games/cartel.png"}
 	]
 }

@@ -57,7 +57,7 @@
 		for (const [id, [name, color]] of Object.entries(CONSOLES))
 			list.push({id: `console-${id}`, name, section: 'consoles', view: 'roms', color, art: `logos/console-${id}.svg`});
 		list.push({id: 'social-hardchats', name: 'HARDCHATS', section: 'social', url: 'https://hardchats.com/', color: '#e8e8e8', count: true, art: 'logos/social-hardchats.png'});
-		for (const [id, name] of [['arcade', 'ACID//ARCADE'], ['chess', 'Chess'], ['draw', 'Draw'], ['casino', 'Casino'], ['scrabble', 'Scrabble'], ['wordle', 'Wordle'], ['maze', 'Maze'], ['wallstreet', 'Wall Street']])
+		for (const [id, name] of [['arcade', 'ACID//ARCADE'], ['chess', 'Chess'], ['draw', 'Draw'], ['casino', 'Casino'], ['scrabble', 'Scrabble'], ['wordle', 'Wordle'], ['maze', 'Maze'], ['wallstreet', 'Wall Street'], ['horses', 'Horse Racing'], ['snake', 'Snake'], ['shooter', 'Shooter'], ['pool', 'Pool'], ['cartel', 'Acid Cartel']])
 			list.push({id: `acid-${id}`, name, section: 'acid', url: `https://${id}.acid.vegas/`, art: id === 'arcade' ? 'https://arcade.acid.vegas/static/apple-touch-icon.png' : `https://arcade.acid.vegas/static/games/${id}.png`});
 		return list.map(item => ({url: '', view: '', color: '', count: false, art: '', ...item}));
 	}

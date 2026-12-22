@@ -1936,7 +1936,7 @@ async def sync_phone():
 def system_status() -> dict:
 	'''Volume, audio outputs and version for the Settings screen'''
 
-	status = {'volume': None, 'muted': False, 'outputs': [], 'output': None, 'version': ''}
+	status = {'volume': None, 'muted': False, 'outputs': [], 'output': None, 'version': '', 'update': False}
 
 	try:
 		volume = subprocess.run(['wpctl', 'get-volume', '@DEFAULT_AUDIO_SINK@'], capture_output=True, text=True, timeout=5).stdout
@@ -1955,6 +1955,8 @@ def system_status() -> dict:
 
 	try:
 		status['version'] = subprocess.run(['git', '-C', str(BASE), 'log', '-1', '--format=%h %cs'], capture_output=True, text=True, timeout=5).stdout.strip()
+		cached('update', 900, lambda: subprocess.run(['git', '-C', str(BASE), 'fetch', '--quiet'], capture_output=True, timeout=10)) # Look for new commits every 15 minutes at most
+		status['update'] = subprocess.run(['git', '-C', str(BASE), 'rev-list', '--count', 'HEAD..@{u}'], capture_output=True, text=True, timeout=5).stdout.strip() not in ('', '0')
 	except (OSError, subprocess.TimeoutExpired):
 		pass
 

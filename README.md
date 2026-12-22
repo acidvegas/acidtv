@@ -74,7 +74,7 @@ It installs the packages, asks whether to install RetroArch with its cores, sets
 
 Log out and back in, or restart. ACID TV opens fullscreen and walks you through a quick setup on the TV.
 
-To update, use **Settings, System, Update ACID TV**, or `git pull` and run `./install.sh` again. Your `.env`, `config.json` and `settings.json` are never overwritten.
+To update, use the **Update** button that shows next to the version in **Settings, System** when a new version is out, or `git pull` and run `./install.sh` again. Your `.env`, `config.json` and `settings.json` are never overwritten.
 
 ## Configuration
 

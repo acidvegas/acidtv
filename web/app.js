@@ -689,8 +689,57 @@ const EMPTY           = { // What an empty grid says
 };
 const PAD_KEYS        = {ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'a', NumpadEnter: 'a'}; // Keys remote.py sends for the remote's arrows and OK
 const SAVER_COLORS   = ['#00e0ff', '#8b5cff', '#ff4d8d', '#ffc371', '#00f5a0', '#ff5f6d', '#ffd200', '#4facfe'];
+const KAOMOJI        = ['(◕‿◕)', '(♥‿♥)', 'ʕ•ᴥ•ʔ', '(=^ω^=)', '(✿◠‿◠)', '(•ω•)', '(^ω^)♡', '♡(•ᴗ•)♡', '(ˆ⌣ˆ)', '(っ˘ω˘)', '٩(◕‿◕)۶', '(◠‿◠✿)', '(˘ε˘)♡', '♡(˃ᴗ˂)♡']; // The Kawaii theme's floating faces
 const THEMES         = [['acid', 'ACID'], ['acidcyan', 'ACID cyan'], ['ansi', 'ANSI / BBS'], ['appletv', 'Apple TV'], ['crt', 'CRT'], ['googletv', 'Google TV'], ['pinkdark', 'Kawaii'], ['oled', 'OLED'], ['ps2', 'PS2'], ['roku', 'Roku'], ['steam', 'Steam'], ['synthwave', 'Synthwave'], ['xbox', 'Xbox']]; // In ABC order
 const THEME_BG       = { // Animated backgrounds drawn on #theme-bg: init(s) once, frame(s, ctx, dt, t) every frame
+	acidcyan: {
+		init(s) {
+			s.bolts = [];
+			s.wait  = 1 + Math.random() * 3;
+			s.zap   = (x1, y1, x2, y2, spread, out) => { // Split the line, nudge the middle sideways, repeat, now and then forking off a branch
+				if (spread < s.h * 0.004)
+					return out.push([x1, y1, x2, y2]);
+				const mx = (x1 + x2) / 2 + (Math.random() - 0.5) * spread, my = (y1 + y2) / 2 + (Math.random() - 0.5) * spread;
+				s.zap(x1, y1, mx, my, spread / 2, out);
+				s.zap(mx, my, x2, y2, spread / 2, out);
+				if (Math.random() < 0.12)
+					s.zap(mx, my, mx + (x2 - x1) * 0.4 + (Math.random() - 0.5) * spread * 2, my + (y2 - y1) * 0.4 + (Math.random() - 0.5) * spread * 2, spread / 2, out);
+			};
+		},
+		frame(s, ctx, dt) { // Clear over the cyan glows, with a short arc of electricity crackling somewhere every few seconds
+			ctx.clearRect(0, 0, s.w, s.h);
+			s.wait -= dt;
+			if (s.wait <= 0) {
+				const x = Math.random() * s.w, y = Math.random() * s.h, a = Math.random() * Math.PI * 2, len = s.h * (0.15 + Math.random() * 0.25), segments = [];
+				s.zap(x, y, x + Math.cos(a) * len, y + Math.sin(a) * len, len * 0.3, segments);
+				s.bolts.push({segments, age: 0, life: 0.18 + Math.random() * 0.25});
+				s.wait = 2 + Math.random() * 6;
+			}
+			for (const bolt of s.bolts)
+				bolt.age += dt;
+			s.bolts = s.bolts.filter(bolt => bolt.age < bolt.life);
+			ctx.globalCompositeOperation = 'lighter';
+			for (const bolt of s.bolts) {
+				const alpha = (1 - bolt.age / bolt.life) * (Math.random() < 0.3 ? 0.25 : 1); // Stutters like a real arc
+				ctx.globalAlpha = alpha;
+				ctx.fillStyle   = 'rgba(0, 229, 255, 0.04)'; // A faint flash over the whole screen
+				ctx.fillRect(0, 0, s.w, s.h);
+				ctx.shadowColor = '#00e5ff';
+				ctx.shadowBlur  = s.h * 0.02;
+				ctx.strokeStyle = '#a8fdff';
+				ctx.lineWidth   = Math.max(1, s.h * 0.0025);
+				ctx.beginPath();
+				for (const [x1, y1, x2, y2] of bolt.segments) {
+					ctx.moveTo(x1, y1);
+					ctx.lineTo(x2, y2);
+				}
+				ctx.stroke();
+				ctx.shadowBlur = 0;
+			}
+			ctx.globalAlpha              = 1;
+			ctx.globalCompositeOperation = 'source-over';
+		},
+	},
 	synthwave: {
 		init(s) {
 			s.stars = Array.from({length: 140}, () => [Math.random(), Math.random() * 0.55, Math.random() * 9]);
@@ -892,6 +941,8 @@ const THEME_BG       = { // Animated backgrounds drawn on #theme-bg: init(s) onc
 		init(s) {
 			s.clouds   = Array.from({length: 7}, (_, i) => ({x: Math.random(), y: 0.15 + Math.random() * 0.7, r: 0.25 + Math.random() * 0.25, v: (Math.random() - 0.5) * 0.012, hue: ['255, 95, 168', '197, 139, 255', '255, 143, 199', '230, 80, 200'][i % 4]}));
 			s.sparkles = Array.from({length: 90}, () => ({x: Math.random(), y: Math.random(), size: 0.003 + Math.random() * 0.008, phase: Math.random() * 9, speed: 0.6 + Math.random() * 1.6}));
+			s.face     = age => ({text: KAOMOJI[Math.floor(Math.random() * KAOMOJI.length)], x: Math.random(), y: 0.05 + Math.random() * 0.9, vx: (Math.random() - 0.5) * 0.012, vy: -0.004 - Math.random() * 0.008, age, life: 9 + Math.random() * 9, phase: Math.random() * 9, color: ['#ffb3d9', '#d9b8ff', '#ff8fa8', '#ffd6ec'][Math.floor(Math.random() * 4)]});
+			s.faces    = Array.from({length: 9}, () => s.face(Math.random() * 9)); // Started part way through so they do not all fade in together
 		},
 		frame(s, ctx, dt, t) { // Soft pink clouds drifting through a plum night, sparkles twinkling in them
 			const bg = ctx.createLinearGradient(0, 0, s.w, s.h);
@@ -924,6 +975,20 @@ const THEME_BG       = { // Animated backgrounds drawn on #theme-bg: init(s) onc
 					ctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
 				}
 				ctx.fill();
+			}
+			ctx.font         = `600 ${s.h * 0.034}px Fredoka, sans-serif`;
+			ctx.textAlign    = 'center';
+			ctx.textBaseline = 'middle';
+			for (let i = 0; i < s.faces.length; i++) { // Kaomoji drifting up and fading in and out, a new one in a new spot each time one fades
+				const face = s.faces[i];
+				face.age  += dt;
+				if (face.age >= face.life) {
+					s.faces[i] = s.face(0);
+					continue;
+				}
+				ctx.globalAlpha = Math.sin(Math.PI * face.age / face.life) * 0.55;
+				ctx.fillStyle   = face.color;
+				ctx.fillText(face.text, (face.x + face.vx * face.age) * s.w + Math.sin(t * 0.8 + face.phase) * s.h * 0.012, (face.y + face.vy * face.age) * s.h);
 			}
 			ctx.globalAlpha = 1;
 		},
@@ -2345,17 +2410,28 @@ async function settingsSystem(body) {
 		if (await post(path, data))
 			settingsDraw();
 	};
+	const level  = make('b', {className: 'volume'});
+	const mute   = pill('', () => volume({mute: true}));
+	const shown  = now => { // Volume changes update these two in place, redrawing the whole screen made it flash
+		level.textContent = now.volume === null ? 'No audio' : `${now.volume}%${now.muted ? ' (muted)' : ''}`;
+		mute.textContent  = now.muted ? 'Unmute' : 'Mute';
+	};
+	const volume = async data => {
+		if (await post('api/volume', data))
+			shown(await (await fetch('api/system')).json());
+	};
+	shown(sys);
 	body.append(
 		make('h2', {textContent: 'System'}),
-		make('div', {className: 'settings-row'}, make('span', {className: 'settings-label', textContent: 'Volume'}), pill('−', () => run('api/volume', {step: -5})), make('b', {className: 'volume', textContent: sys.volume === null ? 'No audio' : `${sys.volume}%${sys.muted ? ' (muted)' : ''}`}), pill('+', () => run('api/volume', {step: 5})), pill(sys.muted ? 'Unmute' : 'Mute', () => run('api/volume', {mute: true}))),
+		make('div', {className: 'settings-row'}, make('span', {className: 'settings-label', textContent: 'Volume'}), pill('−', () => volume({step: -5})), level, pill('+', () => volume({step: 5})), mute),
 		make('div', {className: 'settings-row'}, make('span', {className: 'settings-label', textContent: 'Sound out of'}), ...sys.outputs.map(output => pill(output.name, () => run('api/output', {id: output.id}), output.id === sys.output ? 'pill active' : 'pill'))),
 		make('div', {className: 'settings-row'}, make('span', {className: 'settings-label', textContent: 'Power'}), pill('Restart', () => confirmDo('Restart the PC?', () => post('api/power', {action: 'reboot'}))), pill('Shut down', () => confirmDo('Shut down the PC?', () => post('api/power', {action: 'poweroff'})))),
-		make('div', {className: 'settings-row'}, make('span', {className: 'settings-label', textContent: 'Updates'}), pill('Update ACID TV', async () => {
-			toast('Checking for updates...');
+		make('div', {className: 'settings-row'}, make('span', {className: 'settings-label', textContent: 'Version'}), make('span', {className: 'settings-note', textContent: sys.version || 'Unknown'}), ...(sys.update ? [pill('Update', async () => {
+			toast('Updating...');
 			const data = await post('api/update', {});
 			if (data)
 				toast(data.message);
-		}), make('span', {className: 'settings-note', textContent: sys.version ? `Version ${sys.version}` : ''})),
+		}, 'pill primary')] : [])),
 		make('div', {className: 'settings-row'}, make('span', {className: 'settings-label', textContent: 'Setup'}), pill('Run the first time setup again', wizardStart)));
 }
 
@@ -2470,11 +2546,12 @@ function tab(section) {
 
 function themeApply(id) {
 	theme = id;
+	localStorage.setItem('theme', id);
 	document.documentElement.dataset.theme = id;
 	const link = document.getElementById('theme-css');
 	if (id === 'acid')
 		link.removeAttribute('href');
-	else
+	else if (link.getAttribute('href') !== `themes/${id}.css`) // index.html may have set it already
 		link.href = `themes/${id}.css`;
 	const gen    = ++themeGen;
 	const bg     = THEME_BG[id];

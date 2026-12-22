@@ -111,7 +111,7 @@
 			<pre><code>cd ~/acidtv
 git pull
 ./install.sh</code></pre>
-			<p>Your <code>.env</code>, <code>config.json</code> and <code>settings.json</code> are never overwritten. Log out and back in if the GNOME extension changed. <strong>Settings, System, Update ACID TV</strong> does the <code>git pull</code> from the TV and restarts the server, run <code>install.sh</code> afterwards when an update changes the system files.</p>
+			<p>Your <code>.env</code>, <code>config.json</code> and <code>settings.json</code> are never overwritten. Log out and back in if the GNOME extension changed. The <strong>Update</strong> button next to the version in <strong>Settings, System</strong>, shown when a new version is out, does the <code>git pull</code> from the TV and restarts the server, run <code>install.sh</code> afterwards when an update changes the system files.</p>
 
 			<h2 id="first-run">First run setup</h2>
 			<p>The first time ACID TV opens it walks through three things, all with the remote: setting up the remote's buttons, your ZIP code or city for the weather, and which streaming services you use. Every step can be skipped and changed later. Run it again from <strong>Settings, System</strong>.</p>
@@ -127,7 +127,7 @@ git pull
 				<tr><td>Local videos</td><td>Pick the Movies, Shows and Unsorted folders, on the PC or a USB drive, with a folder picker that works with the remote</td></tr>
 				<tr><td>Remote</td><td>Pick your remote and map its buttons, see <a href="#remote">Remote setup</a></td></tr>
 				<tr><td>Phone remote</td><td>Turn the phone remote on or off and pair phones, see <a href="#phone">Phone remote</a></td></tr>
-				<tr><td>System</td><td>Volume, which output the sound comes out of, restart, shut down, update ACID TV and run the first run setup again</td></tr>
+				<tr><td>System</td><td>Volume, which output the sound comes out of, restart, shut down, the version with an update button when one is out, and run the first run setup again</td></tr>
 			</table>
 			<img src="assets/media/settings-streaming.webp" alt="Streaming services in Settings" loading="lazy">
 			<p>Location lookups use the <a href="https://open-meteo.com/en/docs/geocoding-api">Open-Meteo geocoder</a>, the same service the forecast comes from, nothing else is contacted.</p>

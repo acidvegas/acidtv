@@ -8,6 +8,7 @@
 	<link rel="icon" href="img/icon.svg" type="image/svg+xml">
 	<link rel="stylesheet" href="style.css">
 	<link rel="stylesheet" id="theme-css"> <!-- web/themes/NAME.css for every theme but ACID -->
+	<script>const saved = localStorage.getItem('theme'); if (saved && saved !== 'acid') { document.documentElement.dataset.theme = saved; document.getElementById('theme-css').href = `themes/${saved}.css`; }</script> <!-- The last theme before the page draws, HOME reloads the page and it flashed ACID until the settings came back -->
 	<script src="vendor/qrcode.js" defer></script>
 	<script src="app.js" defer></script>
 </head>
