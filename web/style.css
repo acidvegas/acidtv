@@ -9,7 +9,7 @@
 @font-face { font-family: 'VT323'; src: url('fonts/vt323.woff2?v=2') format('woff2'); font-display: block; } /* ?v=2: the full font replaced a saver-only subset the browser may still keep */
 @font-face { font-family: 'Audiowide'; src: url('fonts/audiowide.woff2') format('woff2'); font-display: block; }
 @font-face { font-family: 'Faster One'; src: url('fonts/faster-one.woff2') format('woff2'); font-display: block; }
-@font-face { font-family: 'Nabla'; src: url('fonts/nabla.woff2') format('woff2'); font-display: block; }
+@font-face { font-family: 'Nabla'; src: url('fonts/nabla.woff2?v=2') format('woff2'); font-display: block; } /* ?v=2: the space was a color glyph, which made Firefox log an error for every space drawn */
 @font-face { font-family: 'Zen Dots'; src: url('fonts/zen-dots.woff2') format('woff2'); font-display: block; }
 @font-face { font-family: 'Major Mono Display'; src: url('fonts/major-mono-display.woff2') format('woff2'); font-display: block; }
 @font-face { font-family: 'Silkscreen'; src: url('fonts/silkscreen.woff2') format('woff2'); font-display: block; }
