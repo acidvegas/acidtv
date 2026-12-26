@@ -32,6 +32,7 @@ let picking    = null; // Picking what a remote button does: {press, step: press
 let padPointer = null; // Pointer position when the highlight last moved, so air mouse jitter does not clear it
 let theme      = 'acid'; // Look picked in Settings, set by loadItems
 let themeGen   = 0; // Bumped on every theme change so the old background stops drawing
+let itemsText  = ''; // Last answer from api/items, so checking for new games only redraws when something changed
 let themeFocus = null; // Tile the banner shows, the PS2 orbs circle it
 
 const SAVER_NAMES = ['ACID TV', 'ACID TV', 'ACID TV', 'HACK THE PLANET']; // What the saver spells out, picked again on every mode change
@@ -1236,6 +1237,11 @@ async function checkDevices() {
 	}
 }
 
+function checkItems() { // Games that finish installing show up without leaving the screen
+	if (['home', 'arcade'].some(view => !document.getElementById(`view-${view}`).classList.contains('hidden')))
+		loadItems(true);
+}
+
 async function checkNet() {
 	const net = document.getElementById('net');
 	try {
@@ -1498,13 +1504,17 @@ function listFill(list, entries, open) { // Folder and file tiles for Local and 
 	}
 }
 
-async function loadItems() {
-	let data;
+async function loadItems(quiet = false) {
+	let data, text;
 	try {
-		data = await (await fetch('api/items')).json();
+		text = await (await fetch('api/items')).text();
+		data = JSON.parse(text);
 	} catch (e) {
-		return toast('ACID TV server is not responding');
+		return quiet ? null : toast('ACID TV server is not responding');
 	}
+	if (quiet && text === itemsText)
+		return;
+	itemsText  = text;
 	searchUrl  = data.search_url;
 	config     = {units: data.units, clock: data.clock, setup: data.setup};
 	if (data.theme !== theme)
@@ -1520,14 +1530,17 @@ async function loadItems() {
 		wizardStart();
 	}
 	items      = {};
+	const focus = document.querySelector('.tile.pad-focus[data-id]'); // Keep the highlight in place across a redraw
+	const spot  = focus && `#${focus.parentElement.id} [data-id="${CSS.escape(focus.dataset.id)}"]`;
 	for (const section of ['games', 'consoles', 'acid', 'watch', 'social'])
 		document.getElementById(`grid-${section}`).replaceChildren();
 	document.getElementById('home-apps').replaceChildren();
 	for (const item of data.items) {
 		items[item.id] = item;
 		const tile  = document.createElement('button');
-		tile.className = 'tile';
-		tile.onclick   = () => openItem(item.id);
+		tile.className  = 'tile';
+		tile.dataset.id = item.id;
+		tile.onclick    = () => openItem(item.id);
 		if (item.color)
 			tile.style.setProperty('--brand', item.color);
 		if (item.view === 'local' || item.view === 'music') {
@@ -1576,6 +1589,12 @@ async function loadItems() {
 		const grid = document.getElementById(`grid-${section}`);
 		if (!grid.children.length)
 			grid.append(make('div', {className: 'empty', textContent: text}));
+	}
+	const kept = spot && document.querySelector(spot);
+	if (kept) {
+		kept.classList.add('pad-focus');
+		kept.focus({preventScroll: true});
+		heroSet(kept);
 	}
 	if (!document.getElementById('hero-title').textContent) // Something in the banner before anything is highlighted
 		heroSet(document.querySelector('#view-home .tile'));
@@ -2755,6 +2774,7 @@ checkWeather();
 tick();
 setInterval(tick, 1000);
 setInterval(checkNet, 30000);
+setInterval(checkItems, 10000);
 setInterval(checkDevices, 2000);
 setInterval(checkWeather, 600000);
 setInterval(musicPoll, 3000);
